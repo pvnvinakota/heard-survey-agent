@@ -202,6 +202,99 @@ test("400 all-good answers do not manufacture a mandate and a rare urgent row st
     );
     assert.equal(s.rows().filter((r) => r.tags.length).length, 0);
     assert.match(await chat("next"), /R0606/);
-    await chat("reviewed");
+    assert.match(await chat("reviewed"), /205 unread unrecognised comments/);
+    assert.throws(() => prepare(s, ["pay"]), /Review privately/);
+    for (let page = 1; page <= 11; page++) {
+      const pageText = await chat("skim");
+      assert.ok(pageText.includes("page " + page + "/11"));
+      assert.equal(s.seen().size, 1 + Math.min(205, page * 20));
+    }
+    assert.match(await chat("reviewed"), /acknowledged/);
     assert.throws(() => prepare(s, ["pay"]), /suppressed/);
+  }));
+
+test("Page numbers stay stable on reread. Only complete visible originals count, including uncertain translations", () =>
+  inSurvey(async (s, chat) => {
+    const long = "xyz ".repeat(970) + "END";
+    const csv =
+      "comment\n" +
+      (long + "\n").repeat(4) +
+      "यह क्या हुआ\nஇது என்ன\nSomething or other\nMy supervisor wants me to stay late";
+    const first = await privateChat(s, "import", csv);
+    assert.match(first, /7 unread unrecognised comments/);
+    assert.equal(s.seen().size, 0);
+    await assert.rejects(chat("group R0001,R0002 pay"), /Open R0001/);
+    await assert.rejects(
+      chat("correct R0005 pay | Wage increase"),
+      /Open R0005/,
+    );
+    await assert.rejects(chat("skim 4"), /Choose a skim page/);
+    const second = await chat("skim 2");
+    assert.match(second, /यह क्या हुआ/);
+    assert.match(second, /இது என்ன/);
+    assert.match(second, /R0004/);
+    assert.doesNotMatch(second, /R0003 · |stay late/);
+    assert.equal(s.seen().size, 4);
+    assert.equal(await chat("skim 2"), second);
+    assert.match(await chat("reviewed"), /3 unread unrecognised comments/);
+    const preview = await chat("quick skim");
+    assert.equal(preview.match(/END"/g)?.length, 3);
+    assert.equal(s.seen().size, 7);
+    assert.match(await chat("reviewed"), /still open/);
+    assert.match(await chat("next"), /stay late/);
+    assert.match(await chat("reviewed"), /acknowledged/);
+  }));
+test("A manager mentioned alongside women or isolation stays private even at high volume", () =>
+  inSurvey(async (s, chat) => {
+    await privateChat(
+      s,
+      "import",
+      "comment\n" +
+        "Women attend a meeting with our supervisor\n".repeat(5) +
+        "I was alone with the shift lead\nMy boss keeps us back after work",
+    );
+    assert.ok(s.rows().every((r) => r.flags.includes("treatment")));
+    assert.match(await chat("anything about harassment?"), /7 flagged/);
+    assert.equal(s.seen().size, 0);
+    assert.match(await chat("skim"), /No originals/);
+    assert.equal(s.seen().size, 0);
+    for (let i = 0; i < 7; i++) await chat("next");
+    await chat("reviewed");
+    assert.throws(() => prepare(s, ["management"]), /suppressed/);
+  }));
+test("Unrecognised language or linkage requires an original unless supported by a theme", async () => {
+  const { requiresInspection } = await import("../agent/lib/report.ts");
+  for (const flag of ["language", "linkage"] as const) {
+    const sample = {
+      ...interpret("Increase salary"),
+      id: "R0001",
+      comment: "Increase salary",
+      department: "",
+      site: "",
+      flags: [flag],
+    };
+    assert.equal(requiresInspection(sample), false);
+    assert.equal(requiresInspection({ ...sample, why: {} }), true);
+    assert.equal(requiresInspection({ ...sample, tags: [] }), true);
+    assert.equal(requiresInspection({ ...sample, category: "unclear" }), true);
+  }
+});
+
+test("The HR summary distinguishes requests for a raise from other pay questions", () =>
+  inSurvey(async (s, chat) => {
+    await chat("load review.csv");
+    await chat("next");
+    assert.match(await chat("reviewed"), /3 unread unrecognised comments/);
+    await chat("skim");
+    const summary = await chat("reviewed");
+    assert.match(
+      summary,
+      /Pay arrangements · 5\/10\. Tentative finding \(2 mentions\)/,
+    );
+    const preview = prepare(s, ["pay"]);
+    assert.match(
+      preview,
+      /5 of 10 responses · Responses discussed pay arrangements/,
+    );
+    assert.doesNotMatch(preview, /higher pay|R0005|manager|supervisor/);
   }));

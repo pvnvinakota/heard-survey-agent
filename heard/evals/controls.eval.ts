@@ -121,6 +121,11 @@ export default [
       );
       t.check(
         (await s.send("Group R0001,R0002 under training")).reply,
+        includes("Open R0001 before correcting"),
+      );
+      t.check((await s.send("skim")).reply, includes("Not sure"));
+      t.check(
+        (await s.send("Group R0001,R0002 under training")).reply,
         includes("Updated 2"),
       );
       t.check((await s.send("evidence growth")).reply, includes("2/5"));

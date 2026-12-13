@@ -79,7 +79,9 @@ function draft(s: Survey, selected: Theme[], scope = s.get("scope")) {
     );
   const all = s.rows();
   if (pending(s, all).length)
-    throw new InputError("Sensitive responses remain unopened. Type next.");
+    throw new InputError(
+      "Required originals remain unopened. Use next or skim.",
+    );
   const subset = groupRows(s, all, scope);
   const rows = eligible(subset);
   const chosen = s.get("quotes").split(",");

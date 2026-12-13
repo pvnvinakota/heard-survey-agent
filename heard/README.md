@@ -34,6 +34,8 @@ Enter `next` three times to inspect each item. Check `review log`, then type `re
 
 Copy the displayed `finalize <version>` line. Deny, then try `leadership`. Repeat the command and approve. Use `/new` with the returned `view <receipt>` for a read-only copy. Editing revokes access and requires fresh approval.
 
+To try a survey with unfamiliar wording, use `/new`, then `load review.csv`. Ask `anything about harassment?`, type `next`, then try `reviewed`. The three unread comments keep drafting locked. Use `skim` to read them, then `reviewed` and `draft pay`.
+
 ### 2. Plants and quotes
 
 **Quote limits.** Heard considers only exact matches to a 13-entry demonstration phrasebook. A new survey may yield no quotes. In real use, HR would build and maintain this list and still approve each quote individually.
@@ -67,6 +69,8 @@ Start this example with `/new`. After the questions above, enter `next`, `review
 
 ## Limits and checks
 
-Use fictional data on a trusted machine. Local sessions lack production access controls. Rules and the classifier can miss unfamiliar language, sarcasm or indirect harm. Opening evidence cannot prove comprehension. The 52-case regression panel initially missed one blocked exit and one praise phrase. Both now pass. This is no guarantee on unseen surveys.
+An independent reviewer reported that an earlier version mishandled **34 of 51 unfamiliar comments**. We did not have the full set to retest. The rules and local classifier were tuned on fictional examples. They can still miss risks, even in responses assigned to a theme. The checks below test specific examples and safeguards. They do not measure accuracy on a new survey.
+
+Heard requires HR to open every sensitive or unrecognised original before confirming review. Use `next` for individual checks and `skim` for up to 20 unfamiliar originals at a time. The log records what Heard displayed. Only HR can judge the meaning and decide what to do. Use fictional data on a trusted machine. Local sessions lack production access controls.
 
 See [Survey guide](GUIDE.md) for imports, bulk corrections, privacy thresholds and deletion. Run `npm run typecheck`, `npm test`, `npm run eval -- --strict` and `npm run build`.

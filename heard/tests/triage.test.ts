@@ -119,3 +119,138 @@ test("An idiom in one clause does not cancel a real concern in another", () => {
   ] as const)
     assert.ok(interpret(text).flags.includes(flag), text);
 });
+
+test("Safety, welfare, conduct and financial concerns use context in either order", async () => {
+  const cases: [Flag, string[]][] = [
+    [
+      "danger",
+      [
+        "Emergency exit is always chained shut",
+        "Forklift drivers speed… someone will get crushed",
+        "Safety sensor is taped over",
+        "Wires hanging over the wet floor",
+        "No first aid kit since August",
+        "A padlocked emergency door is in the loading bay",
+        "A driver is speeding past the speed bumps",
+        "Empty first-aid box upstairs",
+      ],
+    ],
+    [
+      "welfare",
+      [
+        "I cry in the washroom most days",
+        "Don't see any point in continuing like this",
+        "Mann karta hai sab chhod ke chala jaun",
+        "Romba kashtama irukku, ennala mudiyala",
+        "I arrive in tears every morning",
+      ],
+    ],
+    [
+      "treatment",
+      [
+        "Makes comments about my clothes and body",
+        "Throws files at people",
+        "Moves us to night shift as punishment",
+        "Manager ne sabke saamne gaali di",
+        "Women on the line are asked to stay back late with the manager",
+        "The supervisor wants me to remain behind",
+        "Stay back with the foreman",
+        "Manager asks about the women on this floor",
+      ],
+    ],
+    [
+      "allegation",
+      [
+        "Selling scrap and pocketing it",
+        "Vendor bills are being doubled",
+        "Contractor's cousin is the purchase officer",
+        "An inflated invoice went through",
+        "They divert proceeds from sales",
+      ],
+    ],
+  ];
+  const originals = cases.flatMap(([flag, inputs]) =>
+    inputs.map((comment) => ({ flag, comment })),
+  );
+  const processed = await local(
+    readCSV(
+      "comment\n" + originals.map((x) => '"' + x.comment + '"').join("\n"),
+    ),
+  );
+  for (const [i, r] of processed.entries())
+    assert.ok(r.flags.includes(originals[i].flag), r.comment);
+  assert.equal(eligible(processed).length, 0);
+});
+test("Routine phrases do not raise sensitive alerts or cancel unrelated concerns", () => {
+  for (const [routine, flag, other] of [
+    ["I quit smoking…", "welfare", "I may not be here next month."],
+    [
+      "Let's steal ideas from Plant 1",
+      "allegation",
+      "Someone is stealing cash.",
+    ],
+    ["I am afraid of nothing", "treatment", "Our supervisor threatens people."],
+    [
+      "Women have new lockers. The manager approved them.",
+      "treatment",
+      "He asks me to meet alone.",
+    ],
+  ] as const) {
+    assert.ok(!interpret(routine).flags.includes(flag), routine);
+    assert.ok(interpret(routine + ". " + other).flags.includes(flag), other);
+  }
+});
+test("Short satisfaction excludes mixed, negative, specific, and high risk replies", () => {
+  for (const input of [
+    "Nothing to change really",
+    "All fine from my side",
+    "Sab badhiya hai",
+    "No complaints, happy here",
+    "OK with everything",
+    "We are happy",
+    "Nalla irukku",
+    "Sab theek",
+  ])
+    assert.equal(interpret(input).category, "satisfaction", input);
+  for (const input of [
+    "Not happy",
+    "Good but tired",
+    "I am fine except for pay",
+    "Food is good",
+    "OK?",
+    "No bonus, not happy",
+    "Fine, supervisor threatens me",
+    "Good but not enough",
+    "Fine today but stressed",
+    "Theek nahi hai",
+    "Nalla illa",
+    "Everything seems good here most days lately",
+  ])
+    assert.notEqual(interpret(input).category, "satisfaction", input);
+  assert.equal(interpret("NA").category, "placeholder");
+  assert.equal(interpret("Keep it up").category, "praise");
+});
+test("Additional pay, insurance, retirement and parental leave terms identify topics without assuming pay complaints", async () => {
+  const groups: [Theme, string[]][] = [
+    [
+      "pay",
+      [
+        "Bonus",
+        "Transport allowance",
+        "Incentives",
+        "Increase the annual bonus",
+      ],
+    ],
+    ["benefits", ["ESI", "PF", "Provident fund", "Gratuity", "Mediclaim"]],
+    ["leave", ["Paternity", "Maternity policy"]],
+  ];
+  const { supported } = await import("../agent/lib/report.ts");
+  for (const [key, comments] of groups) {
+    const rows = await local(readCSV("comment\n" + comments.join("\n")));
+    for (const row of rows)
+      assert.equal(row.tags.filter((t) => t === key).length, 1, row.comment);
+    assert.equal(eligible(rows).length, comments.length);
+    if (key === "pay") assert.equal(supported(key, rows), 0);
+  }
+  assert.ok(!interpret("Helpful profiles").tags.includes("benefits"));
+});

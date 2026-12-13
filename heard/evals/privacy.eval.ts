@@ -45,6 +45,9 @@ export default defineEval({
       "help",
       "demo",
       "review",
+      "skim",
+      "show me all unclear comments",
+      "anything about harassment?",
       "draft pay",
     ]) {
       t.check((await reader.session.send(cmd)).reply, equals(reader.reply));

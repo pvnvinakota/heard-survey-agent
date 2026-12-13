@@ -21,7 +21,7 @@ export const subjects: Record<Theme, string> = {
   lockers: "Lockers and changing facilities",
   equipment: "Tool availability and equipment maintenance",
   communication: "Access to updates and guidance",
-  pay: "Base pay levels",
+  pay: "Pay arrangements",
   meals: "Canteen food quality",
   availability: "Meal availability for later shifts",
   transport: "Reliability of staff transport",
@@ -101,6 +101,11 @@ export function supported(key: Theme, included: Response[]) {
     if (r.flags.includes("unclear")) return false;
     if (key === "meals") return r.foodQuality === "criticism";
     const text = (r.corrected ? r.gloss : r.comment).toLowerCase();
+    if (
+      key === "pay" &&
+      /\b(?:bonus(?:es)?|allowances?|incentives?)\b/.test(text)
+    )
+      return false;
     if (key === "deductions") return lossSignals(text).late;
     if (key === "transport" && lossSignals(text).late) return true;
     if (
@@ -153,19 +158,67 @@ export function distribution(rows: Response[]) {
     .filter(Boolean)
     .join("\n");
 }
-export function coverage(s: Survey, rows: Response[]) {
-  return s.progress() + "\n" + distribution(rows);
+// A suggested topic alone never counts as a reliable theme.
+export function unrecognised(r: Response) {
+  return (
+    r.category === "unclear" ||
+    r.flags.includes("unclear") ||
+    (r.flags.some((f) => f === "language" || f === "linkage") &&
+      !(
+        r.category === "feedback" &&
+        r.tags.length &&
+        r.tags.every((k) => !!r.why[k])
+      ))
+  );
 }
-export const requiresInspection = (r: Response) =>
+export const sensitive = (r: Response) =>
   r.flags.some((f) => !["language", "linkage", "unclear"].includes(f));
+export const requiresInspection = (r: Response) =>
+  sensitive(r) || unrecognised(r);
 export function queue(rows: Response[]) {
   return rows
-    .filter((r) => r.flags.length)
+    .filter((r) => r.flags.length || unrecognised(r))
     .sort((a, b) => priority(a) - priority(b));
 }
 export function pending(s: Survey, rows: Response[]) {
   const seen = s.seen();
   return queue(rows).filter((r) => requiresInspection(r) && !seen.has(r.id));
+}
+export function progressNote(s: Survey, remaining: Response[]) {
+  const j = s.job()!;
+  const urgent = remaining.filter(sensitive);
+  const unknown = remaining.filter(unrecognised);
+  const partial = j.done < j.total;
+  return [
+    partial ? "Still processing. Urgent items may appear after retry." : "",
+    urgent.length
+      ? "Open " +
+        urgent.length +
+        " sensitive " +
+        (urgent.length === 1 ? "response" : "responses") +
+        " before drafting. Type next to inspect " +
+        urgent[0].id +
+        "."
+      : "",
+    unknown.length +
+      " unread unrecognised " +
+      (unknown.length === 1 ? "comment." : "comments.") +
+      (unknown.some((r) => !sensitive(r))
+        ? " Type skim to read up to 20 originals."
+        : ""),
+    !partial && !remaining.length && !j.reviewed
+      ? "Type reviewed when ready. Unresolved items stay private."
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+export function coverage(s: Survey, rows: Response[]) {
+  return [
+    s.progress(),
+    progressNote(s, pending(s, rows)),
+    distribution(rows),
+  ].join("\n");
 }
 const badge = (r: Response) => {
   const flags = r.flags.map((f) =>
@@ -175,7 +228,7 @@ const badge = (r: Response) => {
   );
   return [...new Set(flags)].join(", ") || "no review flag";
 };
-const clean = (s: string) =>
+export const clean = (s: string) =>
   JSON.stringify(
     s.replace(
       /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,
@@ -187,17 +240,30 @@ function priority(r: Response) {
     ? 0
     : r.flags.some((f) => f === "treatment" || f === "allegation")
       ? 1
-      : requiresInspection(r)
+      : sensitive(r)
         ? 2
-        : 3;
+        : unrecognised(r)
+          ? 3
+          : 4;
 }
-export function review(s: Survey, rows: Response[], page = 1) {
-  const flagged = queue(rows);
+export function review(
+  s: Survey,
+  rows: Response[],
+  page = 1,
+  conductOnly = false,
+) {
+  const flagged = queue(rows).filter(
+    (r) => !conductOnly || r.flags.includes("treatment"),
+  );
+  const label = conductOnly
+    ? "Private HR review · possible conduct or harassment · "
+    : "Private HR review · ";
+  const command = conductOnly ? "conduct" : "review";
   const seen = s.seen();
   const must = pending(s, rows);
   const pages = Math.max(1, Math.ceil(flagged.length / 6));
   if (page < 1 || page > pages)
-    throw new InputError("Review pages 1–" + pages + ".");
+    throw new InputError(command + " pages 1–" + pages + ".");
   const entries = flagged.slice((page - 1) * 6, page * 6).map((r) => {
     const detail =
       !r.corrected && (r.gloss.startsWith("Tentative") || r.suggestion)
@@ -214,36 +280,31 @@ export function review(s: Survey, rows: Response[], page = 1) {
       badge(r) +
       status +
       "\n" +
-      r.flags.map((f) => concerns[f][0]).join(" ") +
+      [
+        ...new Set([
+          ...r.flags,
+          ...(unrecognised(r) ? ["unclear" as const] : []),
+        ]),
+      ]
+        .map((f) => concerns[f][0])
+        .join(" ") +
       detail +
       "\nConsider — " +
-      concerns[r.flags[0]][1]
+      concerns[r.flags[0] ?? "unclear"][1]
     );
   });
   return [
-    "Private HR review · " +
-      flagged.length +
-      " flagged · page " +
-      page +
-      "/" +
-      pages,
+    label + flagged.length + " flagged · page " + page + "/" + pages,
     s.progress(),
-    must.length
-      ? "Open " +
-        must.length +
-        " sensitive " +
-        (must.length === 1 ? "response" : "responses") +
-        " before drafting. Type next to inspect " +
-        must[0].id +
-        "."
-      : "No unopened sensitive responses. HR decides any follow-up.",
+    conductOnly
+      ? "Signals only. Unflagged comments can still describe misconduct."
+      : "",
+    progressNote(s, must),
     ...entries,
-    page < pages ? "Continue with review " + (page + 1) + "." : "",
+    page < pages ? "Continue with " + command + " " + (page + 1) + "." : "",
     distribution(rows),
     s.job()?.done === s.job()?.total
-      ? must.length
-        ? "Use next or inspect an ID. Type guide for the review checklist."
-        : "Check themes. Type reviewed to confirm review and keep unresolved items private."
+      ? "Use inspect with an ID for the source or guide for the review checklist."
       : "Partial results. Type retry to continue.",
   ]
     .filter(Boolean)
@@ -257,6 +318,9 @@ export function inspect(r: Response) {
     r.gloss && "Interpretation — " + clean(r.gloss),
     ...r.tags.map((k) => k + " — " + clean(r.why[k] || "HR grouping")),
     ...r.flags.map((f) => concerns[f].join(" ")),
+    unrecognised(r) && !r.flags.includes("unclear")
+      ? concerns.unclear.join(" ")
+      : "",
     r.multilingual
       ? "Check this reading against the original. Use correct with the ID, themes and verified wording if needed."
       : "",
@@ -353,7 +417,7 @@ export function themeReport(
           ". " +
           praise +
           shift +
-          (support && !shift ? phrase(k, true) + "." : ""),
+          detail,
         line:
           k +
           " · " +
@@ -417,6 +481,21 @@ export function alias(k: string) {
     bus: "transport",
     shuttle: "transport",
     wages: "pay",
+    bonus: "pay",
+    bonuses: "pay",
+    allowance: "pay",
+    allowances: "pay",
+    incentive: "pay",
+    incentives: "pay",
+    esi: "benefits",
+    esic: "benefits",
+    epf: "benefits",
+    pf: "benefits",
+    provident: "benefits",
+    gratuity: "benefits",
+    mediclaim: "benefits",
+    maternity: "leave",
+    paternity: "leave",
     salary: "pay",
     salaries: "pay",
     canteen: "meals",
@@ -436,6 +515,7 @@ export function keys(text: string): Theme[] {
     ...new Set(
       text
         .toLowerCase()
+        .replace(/provident fund/g, "benefits")
         .replace(/pay deductions|lost wages/g, "deductions")
         .replace(/food quality/g, "meals")
         .replace(/promotion criteria/g, "promotion")

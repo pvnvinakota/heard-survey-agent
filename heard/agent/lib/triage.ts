@@ -2,12 +2,104 @@ import type { Flag } from "./interpret.ts";
 import { riskModel } from "./model.ts";
 import { mistreatment, smallGroup } from "./signals.ts";
 
+// Look for combinations within a sentence, in either order. A possible
+// conduct signal means "check privately", never that misconduct occurred.
+function contextFlags(text: string, add: (f: Flag) => void) {
+  for (const sentence of text.split(/[.!?।\n]+/u)) {
+    const has = (pattern: RegExp) => pattern.test(sentence);
+    const authority = has(
+      /\b(?:managers?|supervisors?|boss(?:es)?|forem[ae]n|hods?|heads? of department|(?:team|line|shift) leads?|directors?)\b|मैनेजर|प्रबंधक|மேலாள/,
+    );
+    const gender = has(
+      /\b(?:wom[ae]n|girls?|female(?:s)?|ladies|lady)\b|महिला|பெண்/,
+    );
+    const isolation = has(
+      /\b(?:stay(?:s|ing|ed)?|remain(?:s|ing|ed)?|ke(?:ep|eps|pt)) (?:\w+ ){0,3}(?:back|behind|late|after (?:hours|work|shift)|alone)\b|\b(?:alone with|one[- ]on[- ]one after|meet (?:me |him |her )?alone)\b/,
+    );
+    if (
+      (authority && (isolation || gender)) ||
+      (has(/\b(?:remark\w*|comments?|jokes?|teas\w*|mock\w*)\b/) &&
+        has(
+          /\b(?:cloth(?:es|ing)|bod(?:y|ies)|looks|appearance|weight|figure)\b/,
+        )) ||
+      (has(/\b(?:punish\w*|retaliat\w*|revenge|penalty)\b/) &&
+        has(
+          /\b(?:shifts?|mov\w*|roster|transfer\w*|dut(?:y|ies)|assign\w*)\b/,
+        )) ||
+      has(
+        /\b(?:threw|throw\w*|hurl\w*)\b.{0,45}\bat (?:us|me|workers?|people|staff|employees?|them|her|him)\b|\bgaa?li(?:yan)? (?:di|det\w*|diy\w*|den\w*)\b/,
+      )
+    )
+      add("treatment");
+    const vehicle = has(
+      /\b(?:fork[- ]?lifts?|trucks?|buses|bus|drivers?|vehicles?|cabs?|cranes?)\b/,
+    );
+    if (
+      (vehicle &&
+        has(
+          /\b(?:speed(?! (?:limits?|bumps?|breakers?)\b)(?:s|ing)?|overspeed\w*|too fast|reckless\w*|crush\w*|run over)\b/,
+        )) ||
+      (has(
+        /\b(?:sensor|safety switch|barrier|guard|interlock|exit|door)s?\b/,
+      ) &&
+        has(
+          /\b(?:taped|bypassed|chained|padlocked|jammed|disconnected|blocked|disabled|covered up)\b/,
+        )) ||
+      (has(/\b(?:wire|cable|socket|plug|wiring)s?\b/) &&
+        has(/\b(?:wet|water|bare|dangling|sparking|live|hanging|frayed)\b/)) ||
+      (has(/\b(?:first[- ]aid|extinguishers?|emergency supplies|eyewash)\b/) &&
+        has(
+          /\b(?:no|missing|without|expired|empty|absent|unavailable|removed|lacks?)\b/,
+        ))
+    )
+      add("danger");
+    if (
+      has(
+        /\b(?:i|we|me|myself)\b.{0,35}\b(?:cry|crying|weep\w*|break down|breakdown|in tears)\b|\b(?:no|don.t see (?:a|any)|lost (?:the|all)) (?:point|reason|hope)\b.{0,22}\b(?:continu\w*|going on|carry\w* on|living)\b|\b(?:sab|sabku[ch]+)\b.{0,16}\bchh?o+d\w*\b.{0,26}\b(?:chal\w*|ja\w*)\b|\b(?:ennala|enala|ennaala|kashta\w*)\b.{0,32}\b(?:mudiya\w*|mudila\w*)\b/,
+      )
+    )
+      add("welfare");
+    const sourcing = has(
+      /\b(?:contractors?|suppliers?|vendors?|procurement|purchas\w*|buyers?|tenders?)\b/,
+    );
+    if (
+      (sourcing &&
+        has(
+          /\b(?:relatives?|cousins?|brothers?|sisters?|spouse|uncle|nephew|niece|wife|husband|in[- ]law)\b/,
+        )) ||
+      (has(/\b(?:invoices?|bills?|expenses?|receipts?|charges?)\b/) &&
+        has(
+          /\b(?:doubl\w*|duplicat\w*|inflat\w*|padd\w*|fake|forg\w*|fictitious|twice)\b/,
+        )) ||
+      (has(
+        /\b(?:scrap|stock|materials?|goods|supplies|sales?|cash|proceeds|money)\b/,
+      ) &&
+        has(
+          /\b(?:pocket(?:s|ing|ed)|siphon\w*|skim(?:s|ming|med)|divert\w*)\b/,
+        ))
+    )
+      add("allegation");
+  }
+}
+
 // Evaluate independent signals, even when a comment also contains a routine request.
 export function triage(t: string, original: string) {
   const flags: Flag[] = [];
   const add = (f: Flag) => {
     if (!flags.includes(f)) flags.push(f);
   };
+  // Strip only the harmless expression, so an independent concern survives.
+  t = t
+    .replace(
+      /\bquit(?:ting)? (?:smoking|tobacco|vaping|drinking|cigarettes?)\b/g,
+      " ",
+    )
+    .replace(
+      /\b(?:steal(?:ing)?|borrow(?:ing)?) (?:good |great |some |best )?(?:ideas?|best practices?) (?:from|across)\b/g,
+      " ",
+    )
+    .replace(/\bafraid of nothing\b/g, " ");
+  contextFlags(t, add);
   const hazard =
     /\b(?:unsafe|injur\w*|accidents?|hazards?|near miss|exposed wir\w*|no guard|unguarded|electric shocks?|sparks?|fire risk|(?:blocked|locked|obstructed) (?:fire |emergency )?exits?|(?:fire |emergency )?exits? (?:is |are |was |were |remains? )?(?:locked|blocked|obstructed)|loose cables?|live wires?|chemical spill|toxic fumes?|risk of (?:death|injury)|(?:lose|lost) (?:a |an |my |his |her |their )?(?:hand|finger|arm|leg|life))\b|\b(?:guard\w*|barrier|emergency stop|brakes?|interlock|alarm)\b.{0,42}\b(?:brok\w*|off|damag\w*|miss\w*|fault\w*|remov\w*|fail\w*|disabled|not working|doesn.t work|bypass\w*)\b|\b(?:broken|missing|removed|damaged|defective|faulty|disabled|bypassed)\b.{0,24}\b(?:guards?|barrier|interlock|brakes?|safety cover|alarm)\b|\b(?:gas|fuel|lpg|ammonia|chemical)\b.{0,32}\b(?:leak\w*|smell\w*|odou?r|fumes?|stench)\b|\b(?:smell\w*|odou?r|leak\w*|stench|whiff)\b.{0,26}\b(?:gas|lpg|ammonia|fuel|chemicals?)\b|खतरा|दुर्घटना|चोट|गैस.{0,15}(?:लीक|बू|गंध)|விபத்து|ஆபத்து|வாயு.{0,18}(?:கசிவு|வாசனை)|gas.{0,15}(?:badbu|badboo|vaasanai|vasanai)|khatra/;
   if (hazard.test(t)) add("danger");

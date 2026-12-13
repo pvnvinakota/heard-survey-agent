@@ -98,6 +98,8 @@ export const examples = {
 const intents = {
   review: [
     "which responses are urgent",
+    "anything about harassment",
+    "show me all unclear comments",
     "what requires attention",
     "show sensitive cases",
     "urgent issues",

@@ -10,7 +10,7 @@ import {
 } from "./signals.ts";
 // Options for HR to consider. Never present these as employee statements or promises.
 export const findings = {
-  pay: "Review base pay levels",
+  pay: "Review pay, allowances and incentive arrangements",
   meals: "Improve the quality of canteen food",
   availability: "Keep meals available for later shifts",
   transport: "Make staff transport schedules more reliable",
@@ -46,7 +46,7 @@ export const concerns = {
     "Follow the welfare procedure promptly. Keep both distress and ordinary departure in mind. Do not trace the author.",
   ],
   treatment: [
-    "Possible intimidation, harassment or retaliation.",
+    "Check the context privately for possible intimidation, harassment or retaliation. This signal alone establishes no misconduct.",
     "Review with a confidential HR specialist. Use a broad workplace check to protect the source.",
   ],
   identity: [
@@ -70,8 +70,8 @@ export const concerns = {
     "Verify the timekeeping and payroll rules before drawing a conclusion.",
   ],
   unclear: [
-    "The wording does not support a confident interpretation.",
-    "Read the original and check the grouping.",
+    "The rules did not recognise this. Read it yourself. It could be anything, including a safety or welfare concern.",
+    "Check the original privately before confirming review.",
   ],
   columns: [
     "Extra values after the last header may indicate a misaligned row.",
@@ -117,7 +117,7 @@ export type Source = {
 export type Response = Source & Reading & { corrected?: boolean };
 
 const matches: Record<Theme, RegExp> = {
-  pay: /\b(salar(?:y|ies|i)|sallary|salry|salery|pagaar|pagaaram|pagar|pay(?:check|rise)?|wages?|raises?|hikes?|increment|paisa|paise|tankh\w*|vetan|sambal\w*|sampal\w*)\b|वेतन|सैलरी|तनख|पगार|मजदूरी|சம்பள|ஊதிய/,
+  pay: /\b(bonus(?:es)?|allowances?|incentives?|salar(?:y|ies|i)|sallary|salry|salery|pagaar|pagaaram|pagar|pay(?:check|rise)?|wages?|raises?|hikes?|increment|paisa|paise|tankh\w*|vetan|sambal\w*|sampal\w*)\b|वेतन|सैलरी|तनख|पगार|मजदूरी|சம்பள|ஊதிய/,
   meals: food,
   availability: shortage,
   transport:
@@ -133,13 +133,14 @@ const matches: Record<Theme, RegExp> = {
   safety:
     /safety|unsafe|protective|gloves?|helmets?|\bppe\b|hazard|सुरक्षा|பாதுகாப்/,
   leave:
-    /\bleave (?:policy|request|approval|balance|days|application)|(?:sick|paid|annual|more|approve|denied|take|get) leave|vacation|chutti|छुट्ट|விடுப்பு/,
+    /\b(?:paternity|maternity)\b|\bleave (?:policy|request|approval|balance|days|application)|(?:sick|paid|annual|more|approve|denied|take|get) leave|vacation|chutti|छुट्ट|விடுப்பு/,
   growth: /training|career|upskill|प्रशिक्षण|பயிற்சி/,
   facilities:
     /toilets?|washroom|drinking water|restrooms?|bathroom|sanitation|शौचालय|पीने का पानी|கழிப்பறை|குடிநீர்/,
   management:
     /\b(?:boss|supervisor|manager|hod|foreman|leadership|(?:team|shift|line) lead|lead who)\b|मैनेजर|प्रबंधक|மேலாள/,
-  benefits: /benefits?|insurance|medical cover|बीमा|காப்பீடு/,
+  benefits:
+    /\b(?:esi|esic|e?pf|provident|gratuity|mediclaim|benefits?|insurance|medical cover)\b|बीमा|காப்பீடு/,
   parking:
     /\b(?:parking|car parks?|bike stands?|park (?:my |our |a )?(?:car|bike|scooter))\b|पार्किंग|வாகன நிறுத்த/,
   cooling:
@@ -158,6 +159,31 @@ const matches: Record<Theme, RegExp> = {
   flexibility:
     /flexi\w*|working hours|work from home|shift (?:hours|timing|schedule)|काम के घंटे|வேலை நேர/,
 };
+
+// Match only general satisfaction. Safety flags, named topics and mixed
+// feedback take precedence, even in a very short response.
+function shortSatisfaction(text: string) {
+  const words = text.match(/[\p{L}\p{M}\p{N}']+/gu) ?? [];
+  if (
+    words.length > 6 ||
+    /\d/.test(text) ||
+    themes.some((k) => matches[k].test(text))
+  )
+    return false;
+  if (
+    /^(?:really )?nothin[g']? (?:to (?:change|improve|add)|needs? changing)(?: really| here| for now| at all)?$/.test(
+      text,
+    )
+  )
+    return true;
+  const rest = text.replace(/\bno (?:complaints?|issues?|problems?)\b/g, " ");
+  return (
+    /\b(?:fine|good|happy|ok(?:ay)?|badhi?ya|theek|nalla)\b/.test(rest) &&
+    !/\b(?:no|not|nope|never|none|nothing|hardly|without|less|too|but|though|except|unless|if|only|yet|otherwise|however|still|bad|sad|poor|wrong|unhappy|problem\w*|issue\w*|worst|worse|unsafe|unfair|hate|hurt|angry|afraid|sick|tired|exhausted|terrible|sadly|difficult|broken|worried|stressed|missing|failed|struggling|awful|dangerous|need\w*|want\w*|lack\w*|change\w*|stop|improve\w*|isn'?t|wasn'?t|don'?t|aren'?t|can'?t|kharab|nahi\w*|nhi|illa\w*|illai|lekin|par|magar|aana|venum|chahiye)\b|नहीं|नही|मत |இல்லை|இல்ல|வேண்டும்/.test(
+      rest,
+    )
+  );
+}
 
 export function interpret(original: string): Reading {
   const t = original
@@ -214,6 +240,8 @@ export function interpret(original: string): Reading {
     return { ...r, category: "praise", tone: "positive" };
 
   r.flags = triage(t, original);
+  if (!r.flags.length && !t.includes("?") && shortSatisfaction(simple))
+    return { ...r, category: "satisfaction", tone: "positive" };
   const learned = classify(t);
   const meal = mealSignals(t.replace(/(?:lunch|meal) breaks?/g, "break"));
   const loss = lossSignals(t);
@@ -246,7 +274,7 @@ export function interpret(original: string): Reading {
   if (r.flags.includes("treatment") && hit("management")) {
     const behavior = mistreatment.test(t)
       ? "Possible ridicule by a supervisor or manager."
-      : "Concern about managerial conduct.";
+      : "Check the manager’s role and context before drawing conclusions.";
     details.push(
       behavior +
         (/scared|afraid|fear|retaliat/.test(t)
@@ -374,6 +402,7 @@ export function interpret(original: string): Reading {
     if (
       r.tags.length === 1 &&
       r.tags[0] === "pay" &&
+      !/\b(?:bonus(?:es)?|allowances?|incentives?)\b/.test(t) &&
       /बढ़|badhao|உயர்த்த|increase|hike/.test(t)
     )
       details.push("Possible request to raise wages.");
@@ -396,6 +425,9 @@ export function interpret(original: string): Reading {
     );
   const weak =
     !topicOnly &&
+    !/\b(?:bonus(?:es)?|allowances?|incentives?|esi|esic|e?pf|provident|gratuity|mediclaim|maternity|paternity)\b/.test(
+      t,
+    ) &&
     !r.tags.some((k) =>
       [
         "parking",

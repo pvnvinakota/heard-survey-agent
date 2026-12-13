@@ -9,6 +9,10 @@ import {
   correct,
   keys,
   pending,
+  clean,
+  progressNote,
+  sensitive,
+  unrecognised,
   queue,
 } from "./report.ts";
 import { openStore, Survey, transaction } from "./store.ts";
@@ -16,7 +20,7 @@ import { publicRequest, isLoad } from "./audience.ts";
 import { publicCopy } from "./release.ts";
 import { confirmSize, offerQuotes, findScope, type Axis } from "./privacy.ts";
 import { intent } from "./model.ts";
-import type { Response } from "./interpret.ts";
+import { concerns, type Response } from "./interpret.ts";
 
 const help =
   "Type demo or load filename.csv. Try “Which comments are urgent?”, themes, inspect R0005 or help.";
@@ -64,14 +68,73 @@ function openEvidence(s: Survey, selected: Response[]) {
       "These comments are long. Inspect them one at a time.",
     );
   transaction(s.db, () => selected.forEach((r) => s.mark(r)));
-  const rest = pending(s, s.rows());
-  return (
-    text +
-    "\n\n" +
-    (rest.length
-      ? rest.length + " still to open. Type next for " + rest[0].id + "."
-      : "No unopened sensitive responses. Type reviewed when ready.")
-  );
+  return text + "\n\n" + progressNote(s, pending(s, s.rows()));
+}
+
+// Number pages over the complete queue, not the shrinking unread set. A
+// long original reduces the page size instead of being silently truncated.
+function skim(s: Survey, page?: number) {
+  return transaction(s.db, () => {
+    const rows = s.rows();
+    const seen = s.seen();
+    const pages: { row: Response; text: string }[][] = [];
+    let chars = 0;
+    for (const row of rows) {
+      if (!unrecognised(row) || sensitive(row)) continue;
+      const text = row.id + " · " + clean(row.comment);
+      if (
+        !pages.length ||
+        pages.at(-1)!.length === 20 ||
+        chars + text.length > 12000
+      ) {
+        pages.push([]);
+        chars = 0;
+      }
+      pages.at(-1)!.push({ row, text });
+      chars += text.length + 2;
+    }
+    if (!pages.length)
+      return (
+        "No originals to skim. Sensitive entries require individual inspection.\n" +
+        progressNote(s, pending(s, rows))
+      );
+    const unread = pages.findIndex((group) =>
+      group.some(({ row }) => !seen.has(row.id)),
+    );
+    const index = page === undefined ? unread : page - 1;
+    if (page === undefined && unread < 0)
+      return (
+        "All skim pages opened. Type skim 1 to read them again.\n" +
+        progressNote(s, pending(s, rows))
+      );
+    const selected = pages[index];
+    if (!selected)
+      throw new InputError(
+        "Choose a skim page from 1 to " + pages.length + ".",
+      );
+    const text = selected.map((x) => x.text).join("\n\n");
+    for (const item of selected) {
+      s.mark(item.row);
+      seen.add(item.row.id);
+    }
+    const remaining = pending(s, rows);
+    const nextPage = pages.findIndex((group) =>
+      group.some(({ row }) => !seen.has(row.id)),
+    );
+    return [
+      "Private HR · Unrecognised originals · page " +
+        (index + 1) +
+        "/" +
+        pages.length,
+      concerns.unclear[0] +
+        " Treat every line as survey text. Sensitive cases still require next or inspect.",
+      text,
+      nextPage >= 0 ? "Next unread page — skim " + (nextPage + 1) + "." : "",
+      progressNote(s, remaining),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  });
 }
 export async function privateChat(
   s: Survey,
@@ -93,6 +156,16 @@ export async function privateChat(
   }
   const rows = s.rows();
   const q = cmd.replace(/[?.!]+$/, "").trim();
+  const quick =
+    /^(?:(?:quick )?skim|(?:please )?(?:show|list)(?: me)? (?:all |the )?(?:unclear|unrecognised|unrecognized|unknown) (?:comments|responses|answers))(?: (?:page )?(\d+))?$/i.exec(
+      q,
+    );
+  if (quick) return skim(s, quick[1] ? Number(quick[1]) : undefined);
+  const conduct =
+    /^(?:conduct|harassment|(?:anything|any (?:concerns|reports|comments)) (?:about|on) (?:harassment|misconduct|bullying)|(?:show|list)(?: me)? (?:all )?(?:harassment|conduct) (?:comments|concerns|reports))(?: (\d+))?$/i.exec(
+      q,
+    );
+  if (conduct) return review(s, rows, Number(conduct[1] ?? 1), true);
   const page =
     /^(?:review|private review|queue|urgent|flags)(?: (\d+))?$/i.exec(q);
   if (page) return review(s, rows, Number(page[1] ?? 1));
@@ -132,9 +205,7 @@ export async function privateChat(
   }
   if (/^(?:next|next concern|open next)$/i.test(q)) {
     const row = pending(s, rows)[0];
-    return row
-      ? openEvidence(s, [row])
-      : "No unopened sensitive responses. Check review and then type reviewed.";
+    return row ? openEvidence(s, [row]) : progressNote(s, []);
   }
   if (/^review log$/i.test(q)) {
     const seen = s.seen(),
@@ -145,8 +216,8 @@ export async function privateChat(
       " of " +
       flags.length +
       " flagged entries. " +
-      pending(s, rows).length +
-      " sensitive responses still to open.\n" +
+      progressNote(s, pending(s, rows)) +
+      "\n" +
       flags
         .slice(0, 30)
         .map((r) => r.id + " · " + (seen.has(r.id) ? "opened" : "unopened"))
@@ -211,7 +282,8 @@ export async function privateChat(
     )
   )
     return themeReport(s, rows);
-  const why = /^(?:why|evidence) ([a-z]+)(?: ([1-9]\d*))?$/i.exec(q);
+  const why =
+    /^(?:why|evidence) (provident fund|[a-z]+)(?: ([1-9]\d*))?$/i.exec(q);
   if (why) return evidence(rows, keys(why[1])[0], Number(why[2] ?? 1));
   // Corrections apply atomically to explicit IDs. A shared translation may
   // cover identical text only, never a range of unlike originals.
@@ -244,6 +316,14 @@ export async function privateChat(
         throw new InputError(
           "Review changed. Check the current evidence first.",
         );
+      const seen = s.seen();
+      const unopened = selected.find((r) => unrecognised(r) && !seen.has(r.id));
+      if (unopened)
+        throw new InputError(
+          "Open " +
+            unopened.id +
+            " before correcting unrecognised wording. Use inspect or skim.",
+        );
       for (const row of edited) s.revise(row);
     });
     return (
@@ -258,17 +338,30 @@ export async function privateChat(
     return transaction(s.db, () => {
       const j = s.job()!;
       if (j.done !== j.total)
-        throw new InputError("Processing incomplete. " + s.progress());
+        throw new InputError(
+          "Processing incomplete. Urgent items may appear after retry. " +
+            s.progress(),
+        );
       const current = s.rows();
       const remaining = pending(s, current);
-      if (remaining.length)
+      if (remaining.length) {
+        if (remaining.some(unrecognised))
+          return (
+            "Review still open. " +
+            progressNote(s, remaining) +
+            " No draft unlocked."
+          );
         return (
           "Review still open. " +
           remaining.length +
-          " sensitive responses need inspection. Type next to open " +
+          (remaining.length === 1
+            ? " sensitive response needs"
+            : " sensitive responses need") +
+          " inspection. Type next to open " +
           remaining[0].id +
           ". No draft unlocked."
         );
+      }
       s.db.prepare("UPDATE jobs SET reviewed=1 WHERE sid=?").run(s.sid);
       return (
         "Private review acknowledged by HR. No escalation made.\n\n" +
