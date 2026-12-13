@@ -6,6 +6,7 @@ import type {
   LanguageModelV4ToolCall,
 } from "@ai-sdk/provider";
 import { randomUUID } from "node:crypto";
+import { looksLikeCSV } from "./input.ts";
 import { publicRequest } from "./audience.ts";
 
 function call(toolName: string, data: object): LanguageModelV4ToolCall {
@@ -23,32 +24,44 @@ export function route(message: string, file?: string) {
   const command = message.trim();
   const view = /^view ([0-9a-f]{32})$/i.exec(command);
   if (view) return call("town_hall", { receipt: view[1].toLowerCase() });
-  const header = message.replace(/^csv[ \t]*\r?\n/i, "").split(/\r?\n/, 1)[0];
-  if (
-    file !== undefined ||
-    (message.includes("\n") &&
-      header
-        .split(",")
-        .some(
-          (c) => c.trim().toLowerCase().replace(/^"|"$/g, "") === "comment",
-        ))
-  )
-    return call("hr_review", {
-      command: "import",
-      csv: file ?? message.replace(/^csv[ \t]*\r?\n/i, ""),
-    });
-  if (publicRequest(command)) return call("town_hall", {});
+  const pasted = message.replace(/^csv[ \t]*\r?\n/i, "");
+  if (file !== undefined || looksLikeCSV(pasted))
+    return call("hr_review", { command: "import", csv: file ?? pasted });
   const labels = message.match(/^Attached file .*$/gm) ?? [];
   if (labels.length) {
+    if (publicRequest(message.replace(/^Attached file .*$/gm, "")))
+      return call("town_hall", {});
     const match =
-      /^Attached file (\/workspace\/\.eve\/attachments\/[a-f0-9]+\/[^\/\\\r\n]+\.csv) \([^)]+\)$/i.exec(
-        labels[0] ?? "",
+      /^Attached file (\/workspace\/\.eve\/attachments\/[a-f0-9]+\/[^\/\\\r\n]+\.(?:csv|xlsx)) \([^)]+\)$/i.exec(
+        labels[0]!,
       );
-    if (!match || labels.length !== 1) return "Attach one CSV at a time.";
+    if (!match || labels.length !== 1)
+      return "Attach one CSV or XLSX at a time.";
     return call("hr_review", { command: "import", attachment: match[1] });
   }
-  const preview = /^draft(?: ([a-z, ]+))?$/i.exec(command);
-  if (preview) return call("preview", { topics: preview[1]?.trim() || "" });
+  if (publicRequest(command)) return call("town_hall", {});
+  if (/^delete survey$/i.test(command)) return call("delete_survey", {});
+  if (
+    /^(?:guide|how (?:do|should) i (?:handle|review|triage) (?:sensitive|urgent|flagged) (?:responses|comments|issues)\??)$/i.test(
+      command,
+    )
+  )
+    return call("eve__skill", { name: "triage" });
+  const quote = /^(?:approve )?quote (r\d{4,5})$/i.exec(command);
+  if (quote) return call("approve_quote", { id: quote[1].toUpperCase() });
+  const preview =
+    /^(?:draft|preview)(?: ([a-z, -]+?))?(?: for (?:(site|department) )?([^|]{1,80}))?$/i.exec(
+      command,
+    );
+  if (preview)
+    return call("preview", {
+      topics: preview[1]?.trim() || "",
+      ...(preview[3]
+        ? {
+            group: { axis: preview[2]?.toLowerCase(), name: preview[3].trim() },
+          }
+        : {}),
+    });
   const approval = /^finalize ([0-9a-f]{16})$/i.exec(command);
   if (approval) return call("finalize", { version: approval[1].toLowerCase() });
   const question = command
@@ -94,6 +107,22 @@ function answer(
     const p = last.content.at(-1);
     if (p?.type === "tool-result") {
       const out = p.output;
+      if (p.toolName === "eve__skill" && "value" in out) {
+        const guide = (
+          typeof out.value === "string" ? out.value : JSON.stringify(out.value)
+        )
+          ?.replaceAll("\\n", "\n")
+          .match(/<!-- checklist -->([\s\S]*?)<!-- end-checklist -->/)?.[1]
+          ?.trim();
+        return call("hr_review", {
+          command: "help",
+          guide:
+            guide ||
+            "Use next to check each sensitive response. Leave unresolved readings private.",
+        });
+      }
+      if (out.type === "execution-denied" && p.toolName === "delete_survey")
+        return "Deletion cancelled. Nothing changed.";
       if (
         (out.type === "text" || out.type === "json") &&
         typeof out.value === "string"

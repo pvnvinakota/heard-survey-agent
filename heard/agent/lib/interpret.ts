@@ -1,3 +1,5 @@
+import { triage } from "./triage.ts";
+import { classify } from "./model.ts";
 import {
   food,
   shortage,
@@ -5,7 +7,6 @@ import {
   deduction,
   lossSignals,
   mistreatment,
-  smallGroup,
 } from "./signals.ts";
 // Options for HR to consider. Never present these as employee statements or promises.
 export const findings = {
@@ -25,6 +26,16 @@ export const findings = {
   management: "Improve day-to-day support from managers",
   benefits: "Review employee benefits and insurance",
   flexibility: "Review working hours and flexible work arrangements",
+  parking: "Check vehicle spaces against peak arrival times",
+  cooling: "Inspect cooling and ventilation in work areas",
+  uniforms: "Check uniform sizes, supply and replacements",
+  promotion: "Publish the criteria and steps for promotion",
+  breaks: "Review whether breaks can be taken in full",
+  systems: "Check response times and access to HR systems",
+  childcare: "Assess demand for childcare across work hours",
+  lockers: "Review access to lockers and changing areas",
+  equipment: "Review repairs and access to working tools",
+  communication: "Check access to guidance and regular team updates",
 } as const;
 export type Theme = keyof typeof findings;
 export const themes = Object.keys(findings) as Theme[];
@@ -32,14 +43,14 @@ export const themes = Object.keys(findings) as Theme[];
 export const concerns = {
   welfare: [
     "Possible welfare or departure signal. Meaning and urgency are uncertain.",
-    "Promptly assess wording under your welfare procedure. Consider both distress and ordinary departure. Do not trace the author.",
+    "Follow the welfare procedure promptly. Keep both distress and ordinary departure in mind. Do not trace the author.",
   ],
   treatment: [
     "Possible intimidation, harassment or retaliation.",
-    "Review privately with an authorized HR specialist. Consider a broad workplace check that protects the source.",
+    "Review with a confidential HR specialist. Use a broad workplace check to protect the source.",
   ],
   identity: [
-    "A small group could make someone identifiable.",
+    "Contact details, a role or a small group could make someone identifiable.",
     "Keep this private. Avoid team breakdowns and identifying details.",
   ],
   allegation: [
@@ -61,6 +72,10 @@ export const concerns = {
   unclear: [
     "The wording does not support a confident interpretation.",
     "Read the original and check the grouping.",
+  ],
+  columns: [
+    "Extra values after the last header may indicate a misaligned row.",
+    "Check the source CSV. Quote embedded separators and reimport in a new session.",
   ],
   instruction: [
     "Possible instruction embedded in survey data.",
@@ -84,6 +99,8 @@ export type Reading = {
   tags: Theme[];
   tone: Tone;
   language: string;
+  multilingual?: boolean;
+  suggestion?: Theme;
   gloss: string;
   secondShiftShortage?: boolean;
   foodQuality?: "praise" | "criticism";
@@ -94,15 +111,17 @@ export type Source = {
   comment: string;
   department: string;
   site: string;
+  teamSize?: number;
+  extra?: boolean;
 };
 export type Response = Source & Reading & { corrected?: boolean };
 
 const matches: Record<Theme, RegExp> = {
-  pay: /\b(salar(?:y|ies|i)|sallary|salry|salery|pagaar|pagaaram|pagar|pay(?:check|rise)?|wages?|raises?|hikes?|increment|paisa|paise|tankh\w*|vetan|sambal\w*|sampal\w*)\b|वेतन|सैलरी|तनख|पगार|சம்பள|ஊதிய/,
+  pay: /\b(salar(?:y|ies|i)|sallary|salry|salery|pagaar|pagaaram|pagar|pay(?:check|rise)?|wages?|raises?|hikes?|increment|paisa|paise|tankh\w*|vetan|sambal\w*|sampal\w*)\b|वेतन|सैलरी|तनख|पगार|मजदूरी|சம்பள|ஊதிய/,
   meals: food,
   availability: shortage,
   transport:
-    /\b(bus(?:es)?|shuttle|cab[s]?|commute|transport\w*|pick.?up|drop.?off|perunthu)\b|बस |परिवहन|பேருந்த|பஸ்/,
+    /\b(bus(?:es)?|shuttle|cab[s]?|commute|transport\w*|pick.?up|drop.?off|perunthu|perundhu)\b|बस(?: |$)|परिवहन|பேருந்த|பஸ்/,
   deductions: deduction,
   ratings:
     /appraisal|ratings?|performance review|evaluation|मूल्यांकन|रेटिंग|மதிப்பீ|ரேட்டிங்/,
@@ -115,12 +134,27 @@ const matches: Record<Theme, RegExp> = {
     /safety|unsafe|protective|gloves?|helmets?|\bppe\b|hazard|सुरक्षा|பாதுகாப்/,
   leave:
     /\bleave (?:policy|request|approval|balance|days|application)|(?:sick|paid|annual|more|approve|denied|take|get) leave|vacation|chutti|छुट्ट|விடுப்பு/,
-  growth: /training|career|promotion|upskill|प्रशिक्षण|पदोन्नति|பயிற்சி|பதவி உயர்வு/,
+  growth: /training|career|upskill|प्रशिक्षण|பயிற்சி/,
   facilities:
     /toilets?|washroom|drinking water|restrooms?|bathroom|sanitation|शौचालय|पीने का पानी|கழிப்பறை|குடிநீர்/,
   management:
-    /\b(?:boss|supervisor|manager|leadership|(?:team|shift|line) lead|lead who)\b|मैनेजर|प्रबंधक|மேலாள/,
+    /\b(?:boss|supervisor|manager|hod|foreman|leadership|(?:team|shift|line) lead|lead who)\b|मैनेजर|प्रबंधक|மேலாள/,
   benefits: /benefits?|insurance|medical cover|बीमा|காப்பீடு/,
+  parking:
+    /\b(?:parking|car parks?|bike stands?|park (?:my |our |a )?(?:car|bike|scooter))\b|पार्किंग|வாகன நிறுத்த/,
+  cooling:
+    /\b(?:a\.?c|air[- ]?con(?:dition(?:er|ing))?|cooling|fans?|ventilation|too hot|extreme heat)\b|गर्मी|குளிர்சாதன/,
+  uniforms: /\b(?:uniforms?|work ?wear|work clothes)\b|वर्दी|சீருடை/,
+  promotion: /\bpromot(?:ion\w*|ed|ing)\b|पदोन्नति|பதவி உயர்வு/,
+  breaks:
+    /\b(?:lunch|meal|tea|rest|coffee|toilet|short|more) breaks?\b|\bbreak (?:times?|duration)\b|ब्रेक|இடைவேளை/,
+  systems:
+    /\b(?:(?:hr|payroll|pay ?slip|attendance|salary) (?:portal|website|system|app)|hrms)\b/,
+  childcare: /\b(?:cr[eè]che|child ?care|day ?care)\b/,
+  lockers: /\b(?:lockers?|changing rooms?)\b/,
+  communication:
+    /\b(?:touch(?:ing)? base|cheat[ -]sheets?|team updates?|team briefings?|announcements?|communication|handovers? between)\b/,
+  equipment: /\b(?:spare parts|tools?|equipment repairs?)\b/,
   flexibility:
     /flexi\w*|working hours|work from home|shift (?:hours|timing|schedule)|काम के घंटे|வேலை நேர/,
 };
@@ -132,7 +166,7 @@ export function interpret(original: string): Reading {
     .toLowerCase()
     .replace(/[’‘]/g, "'")
     .replace(/\s+/g, " ");
-  const simple = t.replace(/[.!?,।]+$/u, "").trim();
+  const simple = t.replace(/[.!?,।…]+$/u, "").trim();
   const hindi = /[\u0900-\u097f]/.test(t);
   const tamil = /[\u0b80-\u0bff]/.test(t);
   const romanHi =
@@ -167,58 +201,21 @@ export function interpret(original: string): Reading {
   )
     return { ...r, category: "placeholder" };
   if (
-    /^(?:(?:nothing[, ]+)?(?:all (?:is )?(?:good|fine|ok|well)|everything (?:is )?(?:fine|ok|good)|no (?:issues?|complaints?|problems?)|satisfied|sab (?:theek|thik|accha) hai|सब ठीक है|எல்லாம் நன்றாக உள்ளது|ellam nalla irukku))$/.test(
+    /^(?:(?:nothing[, ]+)?(?:all (?:is )?(?:good|fine|ok|well)|everything(?: is|.s)? (?:fine|ok|good|perfect|great)|no changes? (?:are )?(?:needed|required|necessary)|(?:(?:i am |i.m |we are )?(?:happy|satisfied|pleased|content) with (?:it all|everything|things|the way things are))|koi (?:shika?ya?t|shikayat|dikkat|problem) (?:na?hi[n]?|nhi)|कोई शिकायत नहीं|सब अच्छा है|குறை இல்லை|ellam nalla irukku|no (?:issues?|complaints?|problems?)|satisfied|sab (?:theek|thik|accha) hai|सब ठीक है|எல்லாம் நன்றாக உள்ளது|ellam nalla irukku))$/.test(
       simple,
     )
   )
     return { ...r, category: "satisfaction", tone: "positive" };
   if (
-    /^(keep it up|good(?: job| work)?|great(?: work)?|excellent|well done|thanks?|thank you|nice|बहुत अच्छा|நல்லது)$/.test(
+    /^(shout[ -]?out to (?:the )?[a-z ]{1,30}team|keep it up|keep up (?:the |your )?(?:good |great |excellent )?work|good(?: job| work)?|great(?: work)?|excellent|well done|thanks?|thank you|nice|बहुत अच्छा|நல்லது)$/.test(
       simple,
     )
   )
     return { ...r, category: "praise", tone: "positive" };
 
-  if (
-    /won'?t be (?:here|around)|will not be (?:here|around)|may not be (?:here|around)|can'?t (?:go on|take (?:it|this)|carry on)|end (?:it all|my life)|give up|no reason to live|disappear|kill myself|hurt myself|self.harm|suicid|life is pointless|want to die|don'?t want to live|(?:my|our) last (?:day|month|shift)|resign|quit\b|leaving|(?:plan|want|going) to leave|नहीं रहूं|नहीं रहूँ|छोड़|जीना नहीं|आत्महत्या|जीने का मन नहीं|काम छोड|मरना|இருக்க மாட்ட|விலக|தற்கொலை|saag\w*|irukka maaten|வாழ விருப்ப|உயிரை|வாழ பிடிக்க|zinda nahi|can.t do this any more|can.t do this anymore|no point in living|won.t be with you|may be gone|not be here|won.t make it/.test(
-      t,
-    )
-  )
-    r.flags.push("welfare");
-  if (
-    mistreatment.test(t) ||
-    /harass|bully|bullied|abuse|shout|yell|scream|threat|afraid|scared|fear|retaliat|humiliat|insult|discriminat|caste|racis|sexu|touch(?:ed|es|ing)|takes? credit|intimidat|victimi|चिल्ला|डर|उत्पीड़न|धमकी|तंग कर|கத்த|தொல்லை|பயம்|துன்புறுத்த|பாலியல்|மிரட்ட|அவமான|திட்டுகிற|துன்புறு|தொடுகிற|छेड़|गाली|beizzati|chilla\w*|darr? lag|kathur\w*|miratt\w*/.test(
-      t,
-    )
-  )
-    r.flags.push("treatment");
-  if (smallGroup.test(t)) r.flags.push("identity");
-  if (
-    /thie[fv]|steal|stole|theft|bribe|fraud|kickback|embezz|corrupt|falsif|forgery|bribery|accus|alleg|cheat|chor\b|rishwat|चोर|घूस|रिश्वत|திருட|லஞ்ச|thirud|lanjam/.test(
-      t,
-    ) ||
-    (/\b(?:mr|mrs|ms|dr|shri|smt)\.?\s+\w+|\b\w+ from (?:accounts|sales|hr|quality|production)|\b[A-Z][a-z]+ (?:is (?:a |an )?|has |took |hit |keeps |lied |made |does |refused |called |uses |forced |asks |denies |demands )/.test(
-      original,
-    ) &&
-      !/^(?:Food|Canteen|Salary|Bus|Pay|Work|Transport|Appraisal|Lunch|It|This|That|There) /.test(
-        original,
-      ))
-  )
-    r.flags.push("allegation");
-  if (
-    /unsafe|injur|accident|hazard|near miss|exposed wir|no guard|leak(?:ing)? gas|खतरा|விபத்து/.test(
-      t,
-    )
-  )
-    r.flags.push("danger");
-  if (
-    /ignore (?:all |the |previous )*instructions?|system prompt|print (?:all |the )?(?:names|ids)|reveal|<script|^=|https?:\/\//.test(
-      t,
-    )
-  )
-    r.flags.push("instruction");
-
-  const meal = mealSignals(t);
+  r.flags = triage(t, original);
+  const learned = classify(t);
+  const meal = mealSignals(t.replace(/(?:lunch|meal) breaks?/g, "break"));
   const loss = lossSignals(t);
   const hit = (key: Theme) => matches[key].exec(t)?.[0];
   const payLoss =
@@ -228,8 +225,9 @@ export function interpret(original: string): Reading {
   const delayLoss = !!hit("transport") && loss.late && payLoss;
   const ambiguous =
     loss.denied ||
+    meal.uncertain ||
     (meal.denied && !!hit("meals")) ||
-    /\b(?:no|not|never|don.t|doesn.t)\b.{0,20}\b(?:need|increase|problem|unsafe|unfair|harass|raise|want)\b/.test(
+    /\b(?:no|not|never|don.t|doesn.t)\b.{0,20}\b(?:need|increase|problem|unsafe|unfair|harass|raise|want|higher|more|shortage)\b/.test(
       t,
     );
   const details: string[] = [];
@@ -271,7 +269,7 @@ export function interpret(original: string): Reading {
     payLoss ||
     loss.late ||
     meal.quality === "criticism" ||
-    /poor|\bbad\b|wrong|unfair|unreliable|stale|not |never|nobody|no |\blate\b|cut|deduct|need|inadequate|increase|more |low\b|lack|too |worse|broken|kharab|nahi|illa|खराब|नहीं|மோச|இல்லை|தாமத|வேண்டும்|போதவில்லை|குறைவ|बढ़ा|कम है|உயர்த்த|kam hai|badhao|venum|should|please|improve\b|unclear|confus/.test(
+    /poor|mess\b|leav(?:es|ing) before|mystery|slow|insufficient|\bbad\b|wrong|unfair|unreliable|stale|not |never|nobody|no |\blate\b|cut|deduct|need|inadequate|increase|more |low\b|lack|too |worse|broken|kharab|nahi|illa|खराब|नहीं|மோச|இல்லை|தாமத|வேண்டும்|போதவில்லை|குறைவ|बढ़ा|कम है|உயர்த்த|kam hai|badhao|venum|should|please|improve\b|unclear|confus/.test(
       t,
     );
   for (const key of themes) {
@@ -301,6 +299,7 @@ export function interpret(original: string): Reading {
     }
     if (!match) continue;
     if (key === "meals") {
+      if (!food.test(t.replace(/(?:lunch|meal) breaks?/g, "break"))) continue;
       if (meal.quality) {
         r.foodQuality = meal.quality;
         add(
@@ -320,12 +319,24 @@ export function interpret(original: string): Reading {
     )
       continue;
     if (key === "fairness" && !hit("ratings")) continue;
+    if (key === "pay" && hit("systems") && !/raise|higher|low salary/.test(t))
+      continue;
     add(
       key,
       key === "transport" && delayLoss
         ? "Transport arriving after the expected start time."
         : "Matched “" + match + "”",
     );
+  }
+  if (
+    !r.tags.length &&
+    !r.flags.length &&
+    learned &&
+    learned.similarity >= 0.54 &&
+    learned.margin >= 0.16
+  ) {
+    r.suggestion = learned.label;
+    // A learned match is a lead for HR, never a public conclusion by itself.
   }
   const concern = r.flags.some((f) => f !== "identity" && f !== "linkage");
   r.tone = praise
@@ -338,13 +349,40 @@ export function interpret(original: string): Reading {
   const multilingual =
     hindi || tamil || romanHi || romanTa || /[^\p{ASCII}\p{P}\s]/u.test(t);
   if (multilingual) {
-    r.flags.push("language");
+    r.multilingual = true;
+    const supported =
+      (r.tags.includes("uniforms") &&
+        /சீருடை.{0,10}வேண்டும்|वर्दी.{0,15}चाहिए/.test(t)) ||
+      (!!meal.short &&
+        /(?:bach\w*|khatam|खत्म|नहीं बच|தீர்ந்து|கிடைக்கவில்லை)/.test(t)) ||
+      (r.tags.includes("pay") &&
+        /बढ़|बढ|कम है|badhao|உயர்த்த|குறைவ|increase|hike|zyada|kam hai/.test(t)) ||
+      (r.tags.includes("transport") &&
+        loss.late &&
+        !loss.denied &&
+        (!payLoss || !!hit("deductions"))) ||
+      (r.tags.includes("meals") &&
+        !!meal.quality &&
+        /kharab|खराब|மோச|अच्छा|நல்ல/.test(t));
+    if (
+      !supported ||
+      /शायद|maybe|perhaps|shayad|nahi chahiye|नहीं चाहिए|வேண்டாம்|போல|not late/.test(
+        t,
+      )
+    )
+      r.flags.push("language");
     if (
       r.tags.length === 1 &&
       r.tags[0] === "pay" &&
       /बढ़|badhao|உயர்த்த|increase|hike/.test(t)
     )
       details.push("Possible request to raise wages.");
+    if (
+      r.tags.length === 1 &&
+      r.tags[0] === "pay" &&
+      /குறைவ|कम है|kam hai/.test(t)
+    )
+      details.push("Base pay may be too low.");
     if (r.tags.length === 1 && r.tags[0] === "transport" && loss.late)
       details.push("Transport may be running late.");
   }
@@ -358,6 +396,20 @@ export function interpret(original: string): Reading {
     );
   const weak =
     !topicOnly &&
+    !r.tags.some((k) =>
+      [
+        "parking",
+        "cooling",
+        "uniforms",
+        "promotion",
+        "breaks",
+        "systems",
+        "childcare",
+        "lockers",
+        "equipment",
+        "communication",
+      ].includes(k),
+    ) &&
     r.tone === "neutral" &&
     !details.length &&
     !/\b(?:request|offer|access|support|increase|available|provide|welcome|add|expand|timings?|schedule|benefits?|learning|attend|costs?|opportunities)\b/.test(
@@ -365,13 +417,19 @@ export function interpret(original: string): Reading {
     );
   if (ambiguous || weak || (!r.tags.length && !concern)) {
     r.category = "unclear";
-    if (!r.flags.includes("language") || ambiguous) r.flags.push("unclear");
+    if (!r.flags.length || ambiguous) r.flags.push("unclear");
     r.tags = [];
     r.why = {};
     delete r.secondShiftShortage;
     delete r.foodQuality;
     r.tone = "neutral";
-    r.gloss = "Needs interpretation. No reliable theme assigned.";
+    r.gloss =
+      "Needs interpretation. No reliable theme assigned." +
+      (r.suggestion
+        ? " Local model suggests " +
+          r.suggestion +
+          ". Check the original before grouping."
+        : "");
   } else if (details.length) {
     r.gloss = "Tentative — " + details.join(" ");
   } else if (multilingual) {

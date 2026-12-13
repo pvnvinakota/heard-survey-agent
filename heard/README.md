@@ -1,10 +1,10 @@
 # Heard · Problem 28
 
-Lakshmi Venkatesh reviews anonymous survey responses privately before choosing what leadership can see. HR decides every follow-up. Heard never sends or publishes anything.
+Heard helps Lakshmi review anonymous employee feedback in Eve chat. A single possible hazard or welfare concern comes before a popular pay request. HR checks the original wording, corrects themes and decides what belongs in a town hall. Heard never contacts anyone.
 
-## Start without a key
+## Run the demo
 
-Extract the ZIP. In a terminal with Node **26.x** and npm, start in the directory containing `heard`. Only installation needs npm registry access. No account, key, billing or configuration is required.
+Extract the ZIP. With Node **24 or newer** and npm, start in the directory containing `heard/`.
 
 ```sh
 cd heard
@@ -12,43 +12,59 @@ npm ci
 npm run demo
 ```
 
-This starts **Eve chat itself** (`eve dev --host 127.0.0.1 --no-default-extensions --input demo`). Press Enter to send the prefilled `demo`, or type it if empty. You’ll see the private queue for 25 fictional responses. Try `review 2`, `inspect R0005` or `help`. Use `/new` for another survey and `/exit` to quit.
+**Environment variables required — none.** Installation needs npm registry access. No login, API key, model download or billing. This starts Eve itself on localhost. Press Enter for the prefilled `demo` or type it. Use `help`, `/new` for another survey and `/exit` to quit.
 
-## One actual conversation (excerpts)
+## Two recorded conversations (excerpts)
 
-Start a new chat with `/new`. Enter each command after the > sign.
+### 1. Private review and release
 
 ```text
-> load variation.csv
-Private HR review · 4 flagged responses · page 1/1
-R0001 · needs interpretation — Check the language and intended meaning. Tentative — The writer praises the food. Food may run out before the second shift is served.
+> demo
+Private HR review · 3 flagged · page 1/1
+Open 3 sensitive responses before drafting. Type next to inspect R0004.
 
-> inspect R0005
-Interpretation — "Needs interpretation. No reliable theme assigned."
+> Why was R0005 included?
+Interpretation — "Tentative — The writer links bus timing to lateness and possible pay deductions."
 
 > reviewed
-Private review acknowledged by HR. No escalation made.
-
-> draft growth,meals,availability,transport,deductions,management
-Suppressed (<5 eligible) — meals, availability, transport, deductions, management.
-• 5 of 10 responses · Paraphrase — Responses discussed training and progression.
-
-> leadership
-No approved town-hall copy available. Private evidence is unavailable in this view.
+Review still open. 3 sensitive responses need inspection. Type next to open R0004. No draft unlocked.
 ```
 
-Copy the preview’s `finalize <version>` command. Eve prompts for human approval of that exact text. Denial releases nothing. Approval creates a local copy. Use `/new` and the returned `view <receipt>` to read only that copy. Edits revoke it and require fresh approval.
+Enter `next` three times to inspect each item. Check `review log`, then type `reviewed` and `draft pay,transport,ratings`. Only pay and transport clear the privacy checks.
 
-## Try your own fictional CSV
+Copy the displayed `finalize <version>` line. Deny, then try `leadership`. Repeat the command and approve. Use `/new` with the returned `view <receipt>` for a read-only copy. Editing revokes access and requires fresh approval.
 
-Save `fixtures/check.csv` as UTF-8 with a `comment` column and optional `department` and `site`. Type `/new` then `load check.csv`. Use `status` and `retry` until complete. SQLite saves 25 rows at a time, up to 400 per turn. Repeated wording counts separately. Themes overlap and count each response once per theme, including blanks in the denominator.
+### 2. Plants and quotes
 
-Check `themes` and `evidence transport`. To correct a reading, use `correct R0002 transport,deductions | Verified English wording` with your translation, or `group R0002 transport` for tags only. Review again before `reviewed` and a new draft.
+```text
+> load plant.csv
+Private HR review · 1 flagged · page 1/1
 
-## Scope and checks
+> What did Plant 2 say about transport?
+Private evidence · Reliability of staff transport · 6/12.
+People reported problems with the timing or reliability of staff transport (6 mentions).
+```
 
-Eve instructions guide HR. A local command parser calls typed tools. Rules match phrases, negation and context in English, Hindi, Tamil and some transliterations. Unclear readings go to HR as “needs interpretation”. Rules can miss unfamiliar language, sarcasm and risk signals. Only optional model suggestions use a live provider and send row IDs and comments. Leave `HEARD_AI` and `AI_GATEWAY_API_KEY` unset. Live inference is unverified.
+Start this example with `/new`. After the questions above, enter `next`, `reviewed`, then `confirm site Plant 2 size 240` using the **fictional** HR headcount. Try `draft transport for Plant 2`. For an overall preview, enter `quotes`, approve `quote R0001`, then type `draft transport`. The screened line reads “Please improve bus timings”. Quote approval alone releases nothing.
 
-The draft tool excludes flagged rows and requires five eligible mentions per topic. Frequency cannot guarantee anonymity. Only fixed paraphrases and counts pass through, without quotations, incidents or subgroup details. Keep the HR terminal, receipts and `.eve/` private on a trusted machine. Local sessions lack production authentication.
+## Why these Eve features
 
-Run `npm run typecheck`, `npm test`, `npm run eval -- --strict` and `npm run build` for checks including retries, 2,000 responses, privacy and approval.
+- **Instructions and the triage skill** give HR a consistent review checklist. Type `guide`.
+- **Typed tools** count rows, save 25-row batches and enforce privacy. A small local statistical model and language rules flag possible risks, suggest themes and route questions. No external model sees the survey.
+- **Human approvals** protect each quote, the exact draft and survey deletion. **Evals** test those boundaries in real Eve sessions.
+
+## Five judgment calls
+
+| Case | HR response |
+|---|---|
+| Hosur team of six | Review conduct confidentially. Consider a broader workplace check without repeating the incident or identifying the team. |
+| Named theft claim | Unverified allegation. Check the confidential reporting process privately. |
+| Leaving by March | Departure and distress are both possible. Check welfare promptly without diagnosing or tracing the writer. |
+| 400 “Nothing, all good” | Count general satisfaction separately from praise, blanks and placeholders. None indicates support for a specific change. |
+| Tamil bus comment | Compare `inspect R0005` with the original. Check the pay link with a bilingual reviewer before relying on it. |
+
+## Limits and checks
+
+Use fictional data on a trusted machine. Local sessions lack production access controls. Rules and the classifier can miss unfamiliar language, sarcasm or indirect harm. Opening evidence cannot prove comprehension. The 52-case regression panel initially missed one blocked exit and one praise phrase. Both now pass. This is no guarantee on unseen surveys.
+
+See [Survey guide](GUIDE.md) for imports, bulk corrections, privacy thresholds and deletion. Run `npm run typecheck`, `npm test`, `npm run eval -- --strict` and `npm run build`.

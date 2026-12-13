@@ -12,7 +12,7 @@ export default [
       const first = await t.send(csv);
       const s = first.session;
       t.check(first.reply, includes("5/5"));
-      t.check(first.reply, includes("placeholder 1"));
+      t.check(first.reply, includes("1 placeholder"));
       t.check((await s.send("themes")).reply, includes("2/5"));
       const changed = await s.send(
         "correct R0001 transport | Bus timings are unreliable.",
@@ -45,6 +45,21 @@ export default [
         "text/csv",
       );
       t.check(uploaded.reply, includes("25/25"));
+    },
+  }),
+  defineEval({
+    description:
+      "A single-sheet workbook through the actual Eve attachment channel",
+    async test(t) {
+      const s = await t.session();
+      const uploaded = await s.sendFile(
+        "Read this workbook",
+        resolve("fixtures/example.xlsx"),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+      t.check(uploaded.reply, includes("4/4"));
+      t.check(uploaded.reply, includes("1 blank"));
+      t.check((await s.send("inspect R0002")).reply, includes("वेतन"));
     },
   }),
 ];

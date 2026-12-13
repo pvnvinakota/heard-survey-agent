@@ -2,26 +2,56 @@ import { themes, type Theme } from "./interpret.ts";
 import { hash, Survey, transaction } from "./store.ts";
 import { randomBytes } from "node:crypto";
 import { InputError } from "./input.ts";
-import { count, eligible, keys, minimum, phrase, supported } from "./report.ts";
+import {
+  candidates,
+  findScope,
+  parseScope,
+  groupRows,
+  scopeKey,
+  safePhrases,
+  type Axis,
+} from "./privacy.ts";
+import {
+  count,
+  eligible,
+  keys,
+  minimum,
+  phrase,
+  supported,
+  pending,
+} from "./report.ts";
 
-// The renderer accepts only a fixed vocabulary and numbers, never quotations or model text.
+// The renderer accepts only a fixed vocabulary and numbers, never arbitrary survey or model text.
 export function render(
-  aggregates: { key: Theme; n: number; specific?: boolean }[],
+  aggregates: {
+    key: Theme;
+    n: number;
+    specific?: boolean;
+    second?: boolean;
+    quotes?: string[];
+  }[],
   total: number,
+  scope = "",
 ) {
   if (!aggregates.length || !Number.isSafeInteger(total) || total < minimum)
     throw new InputError("No safe topics.");
   return [
     "Town hall · What we heard",
-    "Across " +
+    (scope ? parseScope(scope).label + " · " : "") +
+      "Across " +
       total +
-      " survey responses, these topics came up. Counts may overlap and include only shareable mentions. They do not measure agreement or the number of employees.",
-    ...aggregates.map(({ key, n, specific }) => {
+      " survey responses, these topics came up. Counts can overlap. We count responses we can share, not individual people.",
+    "What people told us (paraphrased)",
+    ...aggregates.map(({ key, n, specific, second, quotes = [] }) => {
       if (
         !themes.includes(key) ||
         !Number.isSafeInteger(n) ||
         n < minimum ||
-        n > total
+        n > total ||
+        (scope !== "" && (total - n < 5 || quotes.length)) ||
+        quotes.some(
+          (q) => !Object.hasOwn(safePhrases, q) || safePhrases[q] !== key,
+        )
       )
         throw new InputError("Invalid or suppressed aggregate.");
       return (
@@ -29,44 +59,67 @@ export function render(
         n +
         " of " +
         total +
-        " responses · Paraphrase — " +
-        phrase(key, specific === true) +
-        "."
+        " responses · " +
+        (key === "availability" && second && !scope
+          ? "Food was reported to run out before the second shift was served"
+          : phrase(key, specific === true)) +
+        "." +
+        quotes.map((q) => "\nAnonymous quote — “" + q + "”").join("")
       );
     }),
     "These are themes for discussion. No action has been promised.",
   ].join("\n\n");
 }
 
-function draft(s: Survey, selected: Theme[]) {
+function draft(s: Survey, selected: Theme[], scope = s.get("scope")) {
   const j = s.job()!;
   if (!j.reviewed || j.done !== j.total)
     throw new InputError(
       "Complete the survey and private review, then type reviewed before drafting.",
     );
-  const rows = eligible(s.rows());
+  const all = s.rows();
+  if (pending(s, all).length)
+    throw new InputError("Sensitive responses remain unopened. Type next.");
+  const subset = groupRows(s, all, scope);
+  const rows = eligible(subset);
+  const chosen = s.get("quotes").split(",");
+  const approved =
+    scope || !s.get("quotes")
+      ? []
+      : candidates(s, all).filter((c) => chosen.includes(c.id));
   const aggregates = selected.map((key) => {
     const mentions = count(rows, key);
     return {
       key,
       n: mentions.length,
+      quotes: approved.filter((c) => c.key === key).map((c) => c.phrase),
+      second:
+        key === "availability" &&
+        mentions.length >= minimum &&
+        mentions.every((r) => r.secondShiftShortage),
       specific: supported(key, mentions) === mentions.length,
     };
   });
-  const suppressed = aggregates.filter((a) => a.n < minimum).map((a) => a.key);
-  const safe = aggregates.filter((a) => a.n >= minimum);
+  const ok = (a: { n: number }) =>
+    a.n >= minimum && (!scope || subset.length - a.n >= minimum);
+  const suppressed = aggregates.filter((a) => !ok(a)).map((a) => a.key);
+  const safe = aggregates.filter(ok);
   if (!safe.length)
     throw new InputError(
-      "All selected topics suppressed. Need five eligible responses per topic after withholding flagged rows. No quotes or small groups.",
+      "All selected topics suppressed. Need five safe mentions per topic. Group drafts also need five other responses. Flagged rows stay private.",
     );
-  const body = render(safe, j.total);
+  const body = render(safe, subset.length, scope);
   const version = hash(
     [s.sid, j.digest, j.revision, selected.join(","), body].join("|"),
   ).slice(0, 16);
   return { body, version, suppressed };
 }
 
-export function prepare(s: Survey, selected?: Theme[]) {
+export function prepare(
+  s: Survey,
+  selected?: Theme[],
+  group?: { name: string; axis?: Axis },
+) {
   return transaction(s.db, () => {
     const job = s.job();
     if (!job || !job.reviewed)
@@ -78,16 +131,27 @@ export function prepare(s: Survey, selected?: Theme[]) {
         "Select approved topic keys, for example draft pay,transport.",
       );
     const chosen = selected || keys(job.selected);
-    if (selected && selected.join(",") !== job.selected) {
-      draft(s, chosen);
+    const scope = group
+      ? scopeKey(findScope(s.rows(), group.name, group.axis).axis, group.name)
+      : selected
+        ? ""
+        : s.get("scope");
+    if (chosen.join(",") !== job.selected || scope !== s.get("scope")) {
+      draft(s, chosen, scope);
+      s.set("scope", scope);
       s.revise(undefined, chosen);
     }
     const { body, version, suppressed } = draft(s, chosen);
     return [
-      "**Private preview · " + version + "**",
-      "Flagged responses withheld. No quotes, incidents or group breakdowns. Group sizes are unverified.",
+      "Private preview · " + version,
+      scope
+        ? "One verified group only. No quotes, shift details or team combinations."
+        : "Unresolved and sensitive responses are private. Only individually approved phrases can appear.",
       suppressed.length
-        ? "Suppressed (<5 eligible) — " + suppressed.join(", ") + "."
+        ? "Suppressed by privacy checks — " +
+          suppressed.join(", ") +
+          ". Fewer than five safe mentions" +
+          (scope ? " or fewer than five other responses in this group." : ".")
         : "",
       body,
       "To change topics, use draft with a new list. To request human approval, enter\n\nfinalize " +
@@ -131,7 +195,7 @@ export const withheld =
   "No approved town-hall copy available. Private evidence is unavailable in this view.";
 export function publicCopy(s: Survey, receipt?: string): string {
   // A fresh reader can only bind once. Never load responses or expose an owner id.
-  if (!s.db.prepare("SELECT 1 FROM jobs WHERE sid=?").get(s.sid)) {
+  if (receipt && !s.db.prepare("SELECT 1 FROM jobs WHERE sid=?").get(s.sid)) {
     s.db
       .prepare("INSERT OR IGNORE INTO viewers(sid,receipt) VALUES(?,?)")
       .run(s.sid, receipt ?? "");

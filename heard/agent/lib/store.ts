@@ -20,7 +20,10 @@ export const batchSize = 25;
 export function openStore(folder = ".eve/heard") {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(folder + "/review.sqlite");
-  db.exec("PRAGMA busy_timeout=5000");
+  db.exec("PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON");
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS opened(sid TEXT, id TEXT, stamp TEXT, PRIMARY KEY(sid,id)); CREATE TABLE IF NOT EXISTS settings(sid TEXT, key TEXT, value TEXT, PRIMARY KEY(sid,key))",
+  );
   db.exec(
     "CREATE TABLE IF NOT EXISTS jobs (sid TEXT PRIMARY KEY, digest TEXT, total INTEGER, done INTEGER DEFAULT 0, revision INTEGER DEFAULT 0, reviewed INTEGER DEFAULT 0, selected TEXT DEFAULT '', mode TEXT)",
   );
@@ -58,6 +61,40 @@ export class Survey {
   job() {
     return this.db.prepare("SELECT * FROM jobs WHERE sid=?").get(this.sid) as
       Job | undefined;
+  }
+  get(key: string) {
+    return String(
+      this.db
+        .prepare("SELECT value FROM settings WHERE sid=? AND key=?")
+        .get(this.sid, key)?.value ?? "",
+    );
+  }
+  set(key: string, value: string) {
+    this.db
+      .prepare("INSERT OR REPLACE INTO settings VALUES(?,?,?)")
+      .run(this.sid, key, value);
+  }
+  seen() {
+    return new Set(
+      this.db
+        .prepare("SELECT id FROM opened WHERE sid=?")
+        .all(this.sid)
+        .map((r) => String(r.id)),
+    );
+  }
+  mark(row: Response) {
+    this.db
+      .prepare("INSERT OR REPLACE INTO opened VALUES(?,?,?)")
+      .run(this.sid, row.id, new Date().toISOString());
+  }
+  erase() {
+    return transaction(this.db, () => {
+      if (!this.job()) throw new InputError("No survey to delete.");
+      for (const table of ["jobs", "responses", "settings", "opened"])
+        this.db.prepare("DELETE FROM " + table + " WHERE sid=?").run(this.sid);
+      this.db.prepare("DELETE FROM releases WHERE owner=?").run(this.sid);
+      return "Deleted this survey, its review log and local copy. Reader access revoked. Source files and Eve history remain. See the README for cleanup.";
+    });
   }
   rows(): Response[] {
     return this.db
@@ -128,17 +165,23 @@ export class Survey {
           rowId(job.done + 1) +
           "–" +
           rowId(job.done + batch.length) +
-          " failed. No partial results from this batch. Check the analysis service or local storage, then retry.";
+          " failed. No partial results from this batch. Check the file and available storage. Type retry to resume from the first uncommitted row.";
         break;
       }
     }
     return failed;
   }
   revise(row?: Response, selected?: Theme[]) {
-    if (row)
+    if (row) {
+      this.db
+        .prepare("DELETE FROM opened WHERE sid=? AND id=?")
+        .run(this.sid, row.id);
+      this.set("quotes", "");
+      this.set("offered", "");
       this.db
         .prepare("UPDATE responses SET reading=? WHERE sid=? AND n=?")
         .run(JSON.stringify(row), this.sid, Number(row.id.slice(1)));
+    }
     this.db
       .prepare(
         "UPDATE jobs SET revision=revision+1, selected=COALESCE(?,selected), reviewed=CASE WHEN ? THEN 0 ELSE reviewed END WHERE sid=?",

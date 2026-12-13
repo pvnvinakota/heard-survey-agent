@@ -12,10 +12,15 @@ export default defineEval({
     t.check(first.reply, includes("Private HR review"));
     t.check(first.reply, includes("25/25"));
     const s = first.session;
+    const voices = await s.send("languages");
+    t.check(voices.reply, includes("R0005 · possible Roman Tamil"));
+    t.check(voices.reply, includes("0 held privately"));
     const inspect = await s.send("Why was R0005 included?");
     t.check(inspect.reply, includes("pay deductions"));
     const denied = await s.send("draft pay");
     t.check(denied.reply, includes("Review privately first"));
+    t.check((await s.send("reviewed")).reply, includes("still open"));
+    await s.send("inspect R0002,R0003,R0004");
     const review = await s.send("reviewed");
     t.check(review.reply, includes("6/25"));
     const draft = await s.send("draft pay,transport,ratings");

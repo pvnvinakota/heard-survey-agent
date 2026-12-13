@@ -29,7 +29,7 @@ async function fixture(fn: (s: Survey) => Promise<void>) {
     rmSync(dir, { recursive: true });
   }
 }
-test("CSV preserves BOM, blank answer, missing columns, quoted newline and escaped quotes", () => {
+test("CSV preserves BOM, blank answer, missing columns, quoted newline and escaped quotes", async () => {
   const rows = readCSV(
     '\uFEFFComment,Department,Site\r\n"Hello,\r\n""team""",HR\r\n\r\nNA,A,B\r\n',
   );
@@ -47,7 +47,10 @@ test("CSV preserves BOM, blank answer, missing columns, quoted newline and escap
   assert.throws(() => readCSV("remarks\nhello"));
   assert.throws(() => readCSV("comment,comment\nx,y"));
   assert.throws(() => readCSV('comment\n"x'));
-  assert.throws(() => readCSV("comment\nx,y"));
+  assert.equal(readCSV("comment\nx,y")[0].extra, true);
+  assert.ok(
+    (await local(readCSV("comment\nx,y")))[0].flags.includes("columns"),
+  );
   assert.throws(() => fileCSV("../secret.csv"));
 });
 test("The case examples preserve ambiguous signals, language and mixed tone", async () => {
@@ -138,10 +141,13 @@ test("Sensitive rows remain withheld even after regrouping. Only fixed responses
     const updated = correct(s.rows()[2], ["pay"], "Increase salary");
     assert.ok(updated.flags.includes("allegation"));
     await privateChat(s, "correct R0003 pay | Increase salary");
+    assert.match(await privateChat(s, "reviewed"), /still open/);
+    await privateChat(s, "inspect R0002,R0003,R0004");
+    assert.match(await privateChat(s, "review log"), /Opened 3 of 3/);
     await privateChat(s, "reviewed");
     assert.throws(() => prepare(s, ["management", "fairness"]), /suppressed/);
     const draft = prepare(s, ["pay", "transport", "ratings"]);
-    assert.match(draft, /5 of 25/);
+    assert.match(draft, /6 of 25/);
     assert.match(draft, /Suppressed.*ratings/);
     const v = draft.match(/finalize (\w+)/)![1];
     assert.equal(publicCopy(s), withheld);
@@ -164,8 +170,8 @@ test("Sensitive rows remain withheld even after regrouping. Only fixed responses
     assert.throws(() => release(s, v), /No current draft/);
     await privateChat(s, "reviewed");
     const changed = prepare(s);
-    assert.match(changed, /6 of 25/);
-    assert.match(changed, /Suppressed.*pay/);
+    assert.match(changed, /8 of 25/);
+    assert.match(changed, /5 of 25/);
     assert.throws(() => release(s, v), /Stale version/);
     assert.throws(() => render([{ key: "pay", n: 4 }], 30));
     assert.throws(() =>
@@ -243,6 +249,8 @@ test("Even repeated small-team conduct concerns never contribute to an eligible 
       "My manager ridicules our tiny crew.\n".repeat(6) +
       "Please offer training.\n".repeat(5);
     await privateChat(s, "import", csv);
+    assert.match(await privateChat(s, "reviewed"), /6 sensitive/);
+    await privateChat(s, "inspect R0001,R0002,R0003,R0004,R0005,R0006");
     await privateChat(s, "reviewed");
     const preview = prepare(s, ["growth", "management"]);
     assert.match(preview, /Suppressed.*management/);

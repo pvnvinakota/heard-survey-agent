@@ -2,7 +2,7 @@
 export const food =
   /\b(?:canteen|kantin|cante+n|food|meals?|lunch(es)?|dinners?|breakfasts?|khaa?na|saap+a[dtr]\w*|sapa[dtr]\w*)\b|खान[ाे]|कैंटीन|உணவ|சாப்பா|கேன்டீ/;
 export const shortage =
-  /\b(?:r(?:uns?|an|unning) out|already gone|gone by|sold out|(?:never|not) (?:enough|available)|no (?:food|meals?|lunch|dinner|more food)|(?:nothing|none) (?:is )?left|(?:food|meal) shortage|doesn.t last|(?:food|lunch|khana) (?:is )?finish(?:es|ed)|bach\w*.{0,24}n[a]?h[iy]\w*|n[a]?hi\w*.{0,16}bach\w*|kha?ta+m|theer\w*|kidaik\w*)\b|கிடைக்கவில்லை|தீர்ந்து|बचता नहीं|खत्म|नहीं मिलता|नहीं बच/;
+  /\b(?:r(?:uns?|an|unning) out|already gone|gone by|sold out|(?:never|not) (?:enough|available)|no (?:food|meals?|lunch|dinner|more food)|(?:nothing|none) (?:is )?left|(?:food|meal) shortage|doesn.t last|(?:food|lunch|khana) (?:is )?finish(?:es|ed)|bach\w*.{0,24}n[a]?h[iy]\w*|n[a]?hi\w*.{0,16}bach\w*|kha?ta+m|theer\w*|kidaik(?:ala|kala|kadhu|kavillai))\b|கிடைக்கவில்லை|தீர்ந்து|बचता ही नहीं|बचता नहीं|खत्म|नहीं मिलता|नहीं बच/;
 const second =
   /\b(?:(?:second|2nd|d(?:oo?|uu?)sr(?:i|ee|e|a))[- ]+(?:shift|pali|paali)|shift[- ]*(?:2|two|ii))\b|இரண்டாவது|दूसर[ीे]|द्वितीय/;
 const later =
@@ -26,7 +26,12 @@ export function mealSignals(text: string) {
       positive.test(c) &&
       !/\b(?:not|never|isn.t|na?hi\w*|illai)\b|नहीं|இல்லை/.test(c),
   );
-  const criticism = clauses.some((c) => negative.test(c));
+  const uncertain = clauses.some((c) =>
+    /\b(?:not|isn.t|is not|never|no longer|wasn.t|hardly)\b.{0,12}\b(?:poor|bad|good|terrible|tasty|stale|great|awful|delicious)\b|(?:अच्छ|खराब).{0,12}नहीं|(?:நல்ல|மோச).{0,12}இல்லை|\b(?:a[cc]+h+h?a|kharab)\b.{0,8}\bnahi/.test(
+      c,
+    ),
+  );
+  const criticism = !uncertain && clauses.some((c) => negative.test(c));
   const denied =
     /(?:never|doesn.t|does not|no longer|don.t|didn.t) (?:runs?|sells?|ran|sold) out|no shortage|always enough|enough (?:is )?left/.test(
       text,
@@ -51,6 +56,7 @@ export function mealSignals(text: string) {
     : "";
   return {
     short,
+    uncertain,
     shift,
     quality,
     denied,
@@ -63,7 +69,7 @@ export const deduction =
 const loss =
   /\b(?:los(?:e|es|ing)|lost|loss of|missing|forfeit\w*|shorted|reduc\w*|less)\b.{0,45}\b(?:pay|wages?|salary|earnings|income|paid (?:hours|time|minutes))\b|\b(?:pay|wages?|salary)\b.{0,26}\b(?:lost|reduced|withheld|short|missing|lower)\b|\b(?:unpaid|without pay|not paid|no pay)\b/;
 const late =
-  /\b(?:late(?:ness)?|delays?|delayed|tardy|miss\w* (?:the )?(?:punch|clock)|(?:after|past|beyond)\b.{0,32}\b(?:clock[- ]?in|punch[- ]?in|shift (?:starts?|begins?)|start|starting|reporting|sign[- ]?in))\b|தாமத|देर/;
+  /\b(?:late(?:ness)?|delays?|delayed|tardy|miss\w* (?:the )?(?:punch|clock)|(?:after|past|beyond)\b.{0,32}\b(?:clock[- ]?in|punch[- ]?in|shift (?:starts?|begins?)|start|starting|reporting|sign[- ]?in))\b|தாமத|லேட்|देर|लेट/;
 export function lossSignals(text: string) {
   const denied =
     /\b(?:no|without|never|not|don.t|doesn.t|isn.t|aren.t|didn.t)\b.{0,24}\b(?:lose|losing|loss|deduct\w*|dock\w*|cut|reduced|late)\b|\bpay (?:is )?unaffected\b/.test(

@@ -24,10 +24,10 @@ export default defineEval({
     }
     t.check(
       (await s.send("What needs my attention?")).reply,
-      includes("R2000** · welfare"),
+      includes("R2000 · welfare"),
     );
     const counts = (await s.send("themes")).reply ?? "";
-    t.check(counts, includes("placeholder 400"));
+    t.check(counts, includes("400 placeholders"));
     t.check(counts, includes("800/2000"));
     t.check(counts, includes("799/2000 (799 mixed)"));
     t.check((await s.send("retry")).reply, includes("2000/2000"));

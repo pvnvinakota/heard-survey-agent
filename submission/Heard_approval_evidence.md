@@ -1,121 +1,135 @@
-# Heard | Town-hall approval evidence
+# Heard · Reviewer verification
 
-This is an excerpt from the recorded no-key Eve 1.11.0 evaluation of the extracted submission. The automated test made the Deny and Approve choices using fictional data. Nothing was emailed or published.
+The following excerpts are from `npm run demo` on a fresh extraction of [the submission ZIP](Heard_Problem_28.zip). The data is fictional. Terminal wrapping is normalized. No raw sensitive responses or reader receipts are included.
 
-- **Result** — 6 evaluations passed, 68 of 68 checks passed. The variation evaluation passed all 20 of its checks.
-- **Source in the ZIP** — `heard/evals/variation.eval.ts`, lines 33–62.
-- **Recorded run** — 2026-12-13T14:16:34.854Z with the local `heard/private-review` provider.
-- **Archive SHA-256** — `854d6d0979b65601dc9506ab574a0f39fb0ee20da1ef60c3a3519516cab7fca9`
+| Check | Result |
+|---|---|
+| Runtime | Node 24.22.3, Eve 1.11.0, no provider credentials |
+| Installation and checks | `npm ci`, `npm run typecheck`, `npm run build` passed |
+| `npm test` | 20 of 20 tests passed, including 2,000 rows with a failed batch and restart |
+| `npm run eval -- --strict` | 9 evaluations, 116 of 116 checks passed |
+| Package integrity | All 46 files matched the ZIP after the checks, including both package files |
+| ZIP SHA-256 | `d66f9494797ef9a3a96f514564f26567922977a72acb62c073461888258b1fda` |
 
-All 34 files match the tested extraction byte for byte. The private preview includes HR notes. The town-hall section alone matched the approved copy and the fresh reader’s response exactly. The local receipt is redacted below.
+## Terminal run with the 25-response demo
 
-## Private preview after HR review
+After `demo`, a premature `reviewed` was blocked. I used `next` three times, then `review log`.
 
-`draft growth,meals,availability,transport,deductions,management`
+```text
+Opened 3 of 3 flagged entries. 0 sensitive responses still to open. R0004 · opened R0002 · opened R0003 · opened
+```
 
-**Private preview · 5200538e56def0d4**
+After acknowledging the review, I requested a private preview.
 
-Flagged responses withheld. No quotes, incidents or group breakdowns. Group sizes are unverified.
+```text
+> draft pay,transport,ratings
+Private preview · 4d53f13c9a3ec356
 
-Suppressed (<5 eligible) — meals, availability, transport, deductions, management.
+Unresolved and sensitive responses are private. Only individually approved phrases can appear.
+
+Suppressed by privacy checks — ratings. Fewer than five safe mentions.
 
 Town hall · What we heard
 
-Across 10 survey responses, these topics came up. Counts may overlap and include only shareable mentions. They do not measure agreement or the number of employees.
+Across 25 survey responses, these topics came up. Counts can overlap. We count responses we can share, not individual people.
 
-• 5 of 10 responses · Paraphrase — Responses discussed training and progression.
+What people told us (paraphrased)
+
+• 6 of 25 responses · People asked for higher pay or said wages were too low.
+
+• 7 of 25 responses · People reported problems with the timing or reliability of staff transport.
 
 These are themes for discussion. No action has been promised.
 
 To change topics, use draft with a new list. To request human approval, enter
 
-finalize 5200538e56def0d4
+finalize 4d53f13c9a3ec356
 
-## Leadership before approval
-
-`leadership`
-
+> leadership
 No approved town-hall copy available. Private evidence is unavailable in this view.
-
-## Denial
-
-`finalize 5200538e56def0d4`
-
-Approve the exact town-hall preview 5200538e56def0d4 for local use? Nothing will be sent.
-
-**Test choice — Deny**
-
-No new approval. Nothing released.
-
-`leadership`
-
-No approved town-hall copy available. Private evidence is unavailable in this view.
-
-## Approval of the same version
-
-`finalize 5200538e56def0d4`
-
-Approve the exact town-hall preview 5200538e56def0d4 for local use? Nothing will be sent.
-
-**Test choice — Approve**
-
-Approved locally. Nothing sent. To open a read-only copy in a fresh chat, enter
-
-view [receipt hidden]
-
-Town hall · What we heard
-
-Across 10 survey responses, these topics came up. Counts may overlap and include only shareable mentions. They do not measure agreement or the number of employees.
-
-• 5 of 10 responses · Paraphrase — Responses discussed training and progression.
-
-These are themes for discussion. No action has been promised.
-
-## Fresh read-only session
-
-`view [receipt hidden]`
-
-Town hall · What we heard
-
-Across 10 survey responses, these topics came up. Counts may overlap and include only shareable mentions. They do not measure agreement or the number of employees.
-
-• 5 of 10 responses · Paraphrase — Responses discussed training and progression.
-
-These are themes for discussion. No action has been promised.
-
-## Test in the submitted ZIP
-
-```ts
-    const counts = await s.send("reviewed");
-    t.check(counts.reply, includes("Food quality praised in 1 response"));
-    const preview = await s.send(
-      "draft growth,meals,availability,transport,deductions,management",
-    );
-    t.check(preview.reply, includes("5 of 10"));
-    const v = preview.reply?.match(/finalize ([0-9a-f]{16})/)?.[1];
-    if (!v) throw new Error("Expected versioned preview");
-    t.check((await s.send("leadership")).reply, includes("No approved"));
-    await s.send("finalize " + v);
-    s.requireInteraction({ toolName: "finalize", prompt: new RegExp(v) });
-    await s.respondAll("deny");
-    t.check((await s.send("leadership")).reply, includes("No approved"));
-    await s.send("finalize " + v);
-    s.requireInteraction({ toolName: "finalize", prompt: new RegExp(v) });
-    const result = await s.respondAll("approve");
-    const receipt = result.reply?.match(/view ([a-f0-9]{32})/)?.[1];
-    if (!receipt) throw new Error("Missing read-only receipt");
-    const reader = await t.send("view " + receipt);
-    t.check(reader.reply, includes("5 of 10"));
-    if (
-      /team|shift|lead|three|R000|handovers|supervisor|pay |transport|small group|review|management|food/i.test(
-        reader.reply ?? "",
-      )
-    )
-      throw new Error("Unsafe review content");
-    t.check(
-      (await reader.session.send("inspect R0004")).reply,
-      equals(reader.reply),
-    );
 ```
 
-The excerpts above come from the saved Eve event log for `variation`, lines 94–213. The logs and this evidence file are kept outside the submission ZIP.
+I chose **No** in the first approval prompt, then **Yes** for the same draft version.
+
+```text
+> finalize 4d53f13c9a3ec356
+Approve the exact town-hall preview 4d53f13c9a3ec356 for local use? Nothing will be sent.
+[No]
+No new approval. Nothing released.
+
+> leadership
+No approved town-hall copy available. Private evidence is unavailable in this view.
+
+> finalize 4d53f13c9a3ec356
+Approve the exact town-hall preview 4d53f13c9a3ec356 for local use? Nothing will be sent.
+[Yes]
+Approved locally. Nothing sent.
+
+> leadership
+Town hall · What we heard
+
+Across 25 survey responses, these topics came up. Counts can overlap. We count responses we can share, not individual people.
+
+What people told us (paraphrased)
+
+• 6 of 25 responses · People asked for higher pay or said wages were too low.
+
+• 7 of 25 responses · People reported problems with the timing or reliability of staff transport.
+
+These are themes for discussion. No action has been promised.
+```
+
+The approved town-hall text matched the corresponding section of the preview. The [version test](../heard/evals/variation.eval.ts) also denies and approves one version, then opens the receipt in a fresh session. The [privacy test](../heard/evals/privacy.eval.ts) checks stale approvals and revocation.
+
+## Separate plant and quotation checks
+
+For the 19-row plant fixture, I opened the flagged small-team item and confirmed review. I used the fictional HR headcount from the README. The site preview included only the broad plant label and numeric feedback.
+
+```text
+> draft transport for Plant 2
+Private preview · 707dd8644bf44b6a
+
+One verified group only. No quotes, shift details or team combinations.
+
+Town hall · What we heard
+
+Plant 2 · Across 12 survey responses, these topics came up. Counts can overlap. We count responses we can share, not individual people.
+
+What people told us (paraphrased)
+
+• 6 of 12 responses · People reported problems with the timing or reliability of staff transport.
+
+These are themes for discussion. No action has been promised.
+```
+
+After checking the candidate under `quotes`, I chose **Yes** for one screened phrase. The separate overall preview included the exact phrase. No final approval was given in this session.
+
+```text
+> quote R0001
+Phrase approved for an overall preview of transport. Request a new draft. Final approval is still required.
+
+> draft transport
+Private preview · 0686cdfb12b38aa6
+
+Unresolved and sensitive responses are private. Only individually approved phrases can appear.
+
+Town hall · What we heard
+
+Across 19 survey responses, these topics came up. Counts can overlap. We count responses we can share, not individual people.
+
+What people told us (paraphrased)
+
+• 6 of 19 responses · People reported problems with the timing or reliability of staff transport.
+Anonymous quote — “Please improve bus timings”
+
+These are themes for discussion. No action has been promised.
+
+> leadership
+No approved town-hall copy available. Private evidence is unavailable in this view.
+```
+
+The [Eve controls tests](../heard/evals/controls.eval.ts) separately cover denial and approval of a quote, a reader session, removal of the quote in a site preview, and survey deletion.
+
+## Interpretation limits
+
+The [52-case regression panel](../heard/tests/triage.test.ts) combines examples visible in the critique with new fictional cases. It is not the reviewer's original unpublished CSV. Initially one blocked-exit report and one praise variant were missed. After fixes all 24 risk cases raised the expected signal. All 28 routine cases had their expected theme or category without a high-priority alarm. These regression results cannot establish accuracy on unseen data. The local classifier and language rules can miss risk, sarcasm or context. HR must verify sensitive or uncertain readings.

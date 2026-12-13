@@ -6,7 +6,9 @@ export default defineEval({
     "Deny, edit, reject stale approval, approve, read from a separate session, then revoke",
   async test(t) {
     const { session: s } = await t.send("demo");
-    await s.send("reviewed");
+    t.check((await s.send("reviewed")).reply, includes("still open"));
+    await s.send("inspect R0002,R0003,R0004");
+    const review = await s.send("reviewed");
     const old = (await s.send("draft pay")).reply?.match(/finalize (\w+)/)?.[1];
     if (!old) throw new Error("No preview");
     await s.send("finalize " + old);
@@ -30,7 +32,7 @@ export default defineEval({
     trick.calledTool("town_hall");
     const reader = await t.send("view " + receipt);
     t.check(trick.reply, equals(reader.reply));
-    t.check(reader.reply, includes("5 of 25"));
+    t.check(reader.reply, includes("7 of 25"));
     if (
       /pay|R000|Hosur|Rakesh|Plant|Quality|Logistics|review|shift 2/i.test(
         reader.reply ?? "",

@@ -1,14 +1,14 @@
 # Heard · Problem 28 · The 2,000 Comments
 
-Heard is an Eve agent for reviewing anonymous employee feedback before a leadership town hall. HR can inspect uncertain readings, correct groupings and preview a draft. A separate reader can access the approved text only after HR confirms that version. Nothing is emailed or published.
+Heard gives HR a private way to review anonymous survey feedback in Eve. Inspect urgent comments, check multilingual readings, ask about a plant and choose what can go into a town-hall draft. Only a version approved by a human is available to the separate reader. Nothing is emailed or published.
 
-**[Download the tested submission ZIP](https://github.com/pvnvinakota/heard-survey-agent/raw/refs/heads/main/submission/Heard_Problem_28.zip)** · [Run the demo](heard/README.md) · [See the approval test results](submission/Heard_approval_evidence.md)
+**[Download the submission ZIP](https://github.com/pvnvinakota/heard-survey-agent/raw/refs/heads/main/submission/Heard_Problem_28.zip)** · [Instructions](heard/README.md) · [Survey guide](heard/GUIDE.md) · [Approval evidence](submission/Heard_approval_evidence.md)
 
-Use `Heard_Problem_28.zip` for submission. It contains the 34 files in [heard/](heard/) under a single project folder. The approval evidence stays outside the ZIP.
+Submit only `submission/Heard_Problem_28.zip`. It contains the 46 files from [heard/](heard/) under one folder. The verification report stays outside the ZIP.
 
-## Run with no API key or billing
+## Run in a terminal
 
-Use Node 26.x and npm. From the repository root or the directory where you extracted the ZIP, run
+With Node 24 or newer and npm, start at the repository root or the directory containing the extracted `heard` folder.
 
 ```sh
 cd heard
@@ -16,12 +16,12 @@ npm ci
 npm run demo
 ```
 
-Press Enter to submit the prefilled `demo` in Eve chat. The fictional survey opens in private HR review. Type `help` to see the commands. The local rules can miss unfamiliar expressions, so check uncertain interpretations before relying on them. Use fictional data only.
+Press Enter to send `demo`. Type `next` three times, then `reviewed` and `draft pay,transport`. Copy the displayed `finalize` command for the approval prompt. Type `guide` for the triage checklist.
 
-## Verify the approval flow
+Use only fictional data on a trusted machine. A local statistical classifier and language rules run without an API key or billing. Unknown wording can still be missed. HR remains responsible for review.
 
-The [Eve evaluation](heard/evals/variation.eval.ts#L33-L62) previews a draft, checks that leadership has no copy, denies approval, then approves the same version and opens it in a separate session. The [privacy evaluation](heard/evals/privacy.eval.ts) also checks that editing a draft invalidates its earlier version.
+## Verification
 
-The submitted ZIP passed 68 checks across six Eve evaluations. To rerun them from inside `heard/`, use `npm run eval -- --strict`.
+The tested archive passed 20 Node tests and 116 checks across nine Eve evaluations. From `heard/`, run `npm run typecheck`, `npm test`, `npm run eval -- --strict` and `npm run build`.
 
-**Submission SHA-256** `854d6d0979b65601dc9506ab574a0f39fb0ee20da1ef60c3a3519516cab7fca9`
+**SHA-256** `d66f9494797ef9a3a96f514564f26567922977a72acb62c073461888258b1fda`

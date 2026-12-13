@@ -1,7 +1,7 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { privateChat, withSurvey } from "../lib/chat.ts";
-import { InputError } from "../lib/input.ts";
+import { InputError, workbook, MAX_BYTES } from "../lib/input.ts";
 
 export default defineTool({
   description:
@@ -14,7 +14,7 @@ export default defineTool({
       attachment: z
         .string()
         .regex(
-          /^\/workspace\/\.eve\/attachments\/[a-f0-9]+\/[^\/\\\r\n]+\.csv$/i,
+          /^\/workspace\/\.eve\/attachments\/[a-f0-9]+\/[^\/\\\r\n]+\.(?:csv|xlsx)$/i,
         )
         .optional(),
     })
@@ -24,6 +24,27 @@ export default defineTool({
       if (command === "help" && guide) return guide;
       if (attachment) {
         const files = await ctx.getSandbox();
+        if (/\.xlsx$/i.test(attachment)) {
+          const stream = await files.readFile({
+            path: attachment,
+            signal: ctx.abortSignal,
+          });
+          if (!stream)
+            throw new InputError("Missing workbook. Use load filename.xlsx.");
+          const reader = stream.getReader();
+          const parts: Uint8Array[] = [];
+          let size = 0;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if ((size += value.length) > MAX_BYTES) {
+              await reader.cancel();
+              throw new InputError("Workbook exceeds 5 MB.");
+            }
+            parts.push(value);
+          }
+          return privateChat(s, "import", await workbook(Buffer.concat(parts)));
+        }
         const text = await files.readTextFile({
           path: attachment,
           signal: ctx.abortSignal,

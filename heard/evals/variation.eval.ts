@@ -8,11 +8,11 @@ export default defineEval({
     const s = first.session;
     for (const text of [
       "10/10",
-      "R0004** · treatment, identity",
+      "R0004 · treatment, identity",
       "small group",
-      "R0005** · needs interpretation",
-      "placeholder 1",
-      "satisfaction 0",
+      "R0005 · needs interpretation",
+      "1 placeholder",
+      "0 generally satisfied",
     ]) {
       t.check(first.reply, includes(text));
     }
@@ -30,6 +30,8 @@ export default defineEval({
       (await s.send("inspect R0005")).reply,
       includes("No reliable theme assigned"),
     );
+    t.check((await s.send("reviewed")).reply, includes("still open"));
+    t.check((await s.send("next")).reply, includes("R0004"));
     const counts = await s.send("reviewed");
     t.check(counts.reply, includes("Food quality praised in 1 response"));
     const preview = await s.send(
