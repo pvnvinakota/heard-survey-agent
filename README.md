@@ -24,4 +24,4 @@ Use only fictional data on a trusted machine. A local statistical classifier and
 
 The tested archive passed 20 Node tests and 116 checks across nine Eve evaluations. From `heard/`, run `npm run typecheck`, `npm test`, `npm run eval -- --strict` and `npm run build`.
 
-**SHA-256** `d66f9494797ef9a3a96f514564f26567922977a72acb62c073461888258b1fda`
+**SHA-256** `3b16ab30cb84a04ca40e386aa102ae01a13a995dde3ac7d1309091515eed9102`

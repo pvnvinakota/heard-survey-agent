@@ -36,6 +36,8 @@ Copy the displayed `finalize <version>` line. Deny, then try `leadership`. Repea
 
 ### 2. Plants and quotes
 
+**Quote limits.** Heard considers only exact matches to a 13-entry demonstration phrasebook. A new survey may yield no quotes. In real use, HR would build and maintain this list and still approve each quote individually.
+
 ```text
 > load plant.csv
 Private HR review · 1 flagged · page 1/1

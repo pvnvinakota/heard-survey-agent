@@ -1,6 +1,6 @@
 # Heard · Reviewer verification
 
-The following excerpts are from `npm run demo` on a fresh extraction of [the submission ZIP](Heard_Problem_28.zip). The data is fictional. Terminal wrapping is normalized. No raw sensitive responses or reader receipts are included.
+The following excerpts come from the terminal demo before the quote disclosure was added to the README. Only that README changed inside [the submission ZIP](Heard_Problem_28.zip). All 20 tests and 116 Eve checks passed again after the edit. The data is fictional. Terminal wrapping is normalized. No raw sensitive responses or reader receipts are included.
 
 | Check | Result |
 |---|---|
@@ -9,7 +9,7 @@ The following excerpts are from `npm run demo` on a fresh extraction of [the sub
 | `npm test` | 20 of 20 tests passed, including 2,000 rows with a failed batch and restart |
 | `npm run eval -- --strict` | 9 evaluations, 116 of 116 checks passed |
 | Package integrity | All 46 files matched the ZIP after the checks, including both package files |
-| ZIP SHA-256 | `d66f9494797ef9a3a96f514564f26567922977a72acb62c073461888258b1fda` |
+| ZIP SHA-256 | `3b16ab30cb84a04ca40e386aa102ae01a13a995dde3ac7d1309091515eed9102` |
 
 ## Terminal run with the 25-response demo
 
